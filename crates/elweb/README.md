@@ -28,13 +28,15 @@ cargo run -p elweb --example show -- page.html https://example.com/blog/post
 
 ## Quality and speed
 
-On the [Article Extraction Benchmark](https://github.com/scrapinghub/article-extraction-benchmark)
-(181 news and blog pages), measured on the same machine:
+Measured on the same machine against trafilatura 2.4.0 (F1, higher is better):
 
-| Extractor | F1 | Time per page |
-|---|---|---|
-| **elweb 0.1.0** | **0.965** | **0.96 ms** |
-| trafilatura 2.4.0 | 0.960 | 6.74 ms |
+| Test set | elweb | trafilatura | elweb time per page | trafilatura time per page |
+|---|---|---|---|---|
+| [Article Extraction Benchmark](https://github.com/scrapinghub/article-extraction-benchmark) (181 news pages) | **0.963** | 0.960 | **0.96 ms** | 6.7 ms |
+| [trafilatura evaluation set](https://github.com/adbar/trafilatura/tree/master/tests) (990 mixed pages) | 0.892 | **0.928** | **1.1 ms** | 8.2 ms |
+
+elweb is on par with trafilatura for news articles and behind it on other page types,
+at about 7 times the speed.
 
 See [bench/](../../bench) for how to reproduce this and for notes on the method.
 

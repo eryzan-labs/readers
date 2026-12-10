@@ -269,3 +269,25 @@ fn figure_caption_goes_with_its_image() {
     );
     assert!(!doc.to_text().contains("Photo"));
 }
+
+#[test]
+fn page_wrapper_with_a_big_menu_keeps_its_article() {
+    let menu: String = (0..40)
+        .map(|i| format!(r#"<li><a href="/topic/{i}">Topic number {i}</a></li>"#))
+        .collect();
+    let html = format!(
+        r#"<body><div class="page"><header><ul>{menu}</ul></header>
+        <main><article><p>{LONG}</p><p>{LONG}</p><p>{LONG}</p></article></main></div></body>"#
+    );
+    let md = elweb::extract(&html).to_markdown();
+    assert_eq!(md.matches("This sentence").count(), 3, "{md}");
+}
+
+#[test]
+fn post_written_with_line_breaks_is_kept() {
+    let html = format!(
+        r#"<body><div class="widget Blog"><div class="post-body">{LONG}<br><br>{LONG}<br><br>{LONG}</div></div></body>"#
+    );
+    let md = elweb::extract(&html).to_markdown();
+    assert_eq!(md.matches("This sentence").count(), 3, "{md}");
+}

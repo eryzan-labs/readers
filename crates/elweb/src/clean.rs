@@ -198,15 +198,27 @@ pub(crate) fn is_boilerplate(el: ElementRef) -> bool {
     negative && !holds_prose(el)
 }
 
-/// True when the element contains several paragraphs of real prose.
+/// True when the element contains several paragraphs of real prose: long
+/// `<p>` elements, or a long run of plain text with few links (posts written
+/// with `<br>` instead of paragraphs).
 fn holds_prose(el: ElementRef) -> bool {
-    el.descendants()
+    let paragraphs = el
+        .descendants()
         .filter_map(ElementRef::wrap)
         .filter(|d| d.value().name() == "p")
         .filter(|p| crate::text::collapsed_len(*p) >= PROSE_CHARS)
         .take(PROSE_PARAGRAPHS)
-        .count()
-        >= PROSE_PARAGRAPHS
+        .count();
+    paragraphs >= PROSE_PARAGRAPHS
+        || (crate::text::collapsed_len(el) >= PROSE_CHARS * PROSE_PARAGRAPHS
+            && crate::score::link_density(el) < 0.25
+            && sentences(el) >= PROSE_PARAGRAPHS)
+}
+
+/// Counts sentence ends in the element's text.
+fn sentences(el: ElementRef) -> usize {
+    let text: String = el.text().collect();
+    text.matches(['.', '!', '?', '。']).count()
 }
 
 /// True when the element contains any element with one of the given tag names.
@@ -225,7 +237,9 @@ const CONTAINERS: &[&str] = &["div", "section", "ul", "ol", "table", "form", "fi
 /// Adapted from the "clean conditionally" step of Readability.
 pub(crate) fn is_junk_container(el: ElementRef) -> bool {
     let name = el.value().name();
-    if !CONTAINERS.contains(&name) {
+    // A container holding real prose is part of the article, however many
+    // links sit beside it (a page wrapper with a big menu, for example).
+    if !CONTAINERS.contains(&name) || holds_prose(el) {
         return false;
     }
     let text: String = el.text().collect();

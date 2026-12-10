@@ -20,4 +20,7 @@ and versions follow [Semantic Versioning](https://semver.org/).
   articles split across several containers are joined; figure captions stay with their
   image.
 - eldoc: images carry an optional caption; plain-text output leaves images out.
-- Benchmark on the Article Extraction Benchmark (`bench/`): F1 0.965 at 0.96 ms per page.
+- elweb: wrappers holding real prose are never removed, including posts written with
+  `<br>` instead of `<p>`.
+- Benchmarks (`bench/`): F1 0.963 on the Article Extraction Benchmark and 0.892 on the
+  trafilatura evaluation set, at about 1 ms per page.
