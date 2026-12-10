@@ -74,3 +74,25 @@ half was held back and only scored:
 The held-back half improved as much as the tuning half, so the changes are general rules
 rather than fixes for particular sites. The remaining gap is mostly page types other than
 articles: product pages, photo galleries with text in captions, event listings and forums.
+
+## Office files
+
+```bash
+bench/.venv/bin/pip install python-docx openpyxl python-pptx
+bench/.venv/bin/python bench/office_eval.py
+```
+
+Writes sample Word, Excel and PowerPoint files with python-docx, openpyxl and
+python-pptx, saves each again with LibreOffice when it is installed, and checks that
+eloffice's Markdown holds every expected heading, list, table row and note. Then times
+eloffice and the Python libraries reading the text of a 400-section document, a
+50,000-row workbook and a 300-slide presentation.
+
+| File | eloffice | Python library |
+|---|---|---|
+| Word, 400 sections | 7 ms | 37 ms (python-docx) |
+| Excel, 50,000 rows | 257 ms | 662 ms (openpyxl, read-only) |
+| PowerPoint, 300 slides | 16 ms | 61 ms (python-pptx) |
+
+eloffice is timed through its command, so its times include starting the program. The
+Python libraries return plain text only; eloffice also builds headings, lists and tables.

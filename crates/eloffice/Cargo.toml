@@ -1,0 +1,20 @@
+[package]
+name = "eloffice"
+description = "Read Word, Excel and PowerPoint files into clean, structured text: headings, lists, tables, links and slide or sheet origins."
+readme = "README.md"
+keywords = ["docx", "xlsx", "pptx", "office", "markdown"]
+categories = ["text-processing", "parser-implementations", "command-line-utilities"]
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+eldoc = { version = "0.1.0", path = "../eldoc" }
+quick-xml = "0.42.0"
+zip = { version = "9.7.3", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+zip = { version = "9.7.3", default-features = false, features = ["deflate"] }

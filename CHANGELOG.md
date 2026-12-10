@@ -27,5 +27,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
   markup holds much less text.
 - elweb: `elweb` command that prints a page's main text as Markdown, plain text or eldoc
   JSON, from a file or standard input.
+- eloffice: reads Word, Excel and PowerPoint files into eldoc documents, with headings,
+  nested lists, tables with merged cells, links, footnotes, speaker notes, and slide or
+  sheet origins; `eloffice` command.
 - Benchmarks (`bench/`): F1 0.965 on the Article Extraction Benchmark and 0.902 on the
   trafilatura evaluation set, at about 1.3 ms per page.
