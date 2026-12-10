@@ -5,9 +5,9 @@ use scraper::ElementRef;
 
 /// Elements that never hold main content.
 const SKIP_TAGS: &[&str] = &[
-    "script", "style", "noscript", "template", "iframe", "svg", "canvas", "form", "button",
-    "input", "select", "textarea", "nav", "aside", "footer", "object", "embed", "dialog", "menu",
-    "head", "link", "meta",
+    "script", "style", "noscript", "template", "iframe", "svg", "canvas", "button", "input",
+    "select", "textarea", "nav", "aside", "footer", "object", "embed", "dialog", "menu", "head",
+    "link", "meta",
 ];
 
 /// ARIA roles that mark page furniture.
@@ -39,6 +39,8 @@ const STRONG_NEGATIVE: &[&str] = &[
     "sponsor",
     "promo",
     "breadcrumb",
+    "trending",
+    "readmore",
     "byline",
     "dateline",
     "disqus",
@@ -57,13 +59,17 @@ const WEAK_NEGATIVE: &[&str] = &[
     "popup",
     "modal",
     "masthead",
-    "pagination",
-    "pager",
     "toolbar",
     "print",
     "tags",
     "recommend",
     "skip",
+    "caption",
+    "credit",
+    "gallery",
+    "carousel",
+    "slideshow",
+    "timestamp",
 ];
 
 /// Class or id words that suggest main content.
@@ -87,6 +93,34 @@ fn words(el: ElementRef) -> Vec<String> {
         .map(str::to_owned)
         .collect()
 }
+
+/// Class or id words that mark boilerplate only as whole words.
+const EXACT_NEGATIVE: &[&str] = &[
+    "pager",
+    "pagination",
+    "pages",
+    "paging",
+    "meta",
+    "date",
+    "time",
+    "author",
+    "authors",
+    "published",
+    "updated",
+];
+
+/// Words that mark comment sections. These are removed even when they hold
+/// a lot of text, because comments are text-heavy by nature.
+const COMMENT_WORDS: &[&str] = &["comment", "disqus"];
+
+/// Tags whose meaning outranks any class name.
+const CONTENT_TAGS: &[&str] = &["html", "body", "main", "article"];
+
+/// Paragraphs of at least this many characters count as real prose.
+const PROSE_CHARS: usize = 80;
+
+/// An element with this many prose paragraphs is kept whatever its class says.
+const PROSE_PARAGRAPHS: usize = 3;
 
 fn matches_any(words: &[String], list: &[&str]) -> bool {
     words
@@ -135,6 +169,13 @@ pub(crate) fn is_boilerplate(el: ElementRef) -> bool {
     if SKIP_TAGS.contains(&name) || is_hidden(el) {
         return true;
     }
+    if CONTENT_TAGS.contains(&name) {
+        return false;
+    }
+    // Some sites wrap the whole page in a form; only small forms are furniture.
+    if name == "form" {
+        return !holds_prose(el);
+    }
     if e.attr("role")
         .is_some_and(|r| SKIP_ROLES.contains(&r.to_ascii_lowercase().as_str()))
     {
@@ -145,10 +186,27 @@ pub(crate) fn is_boilerplate(el: ElementRef) -> bool {
         return true;
     }
     let w = words(el);
-    if matches_any(&w, STRONG_NEGATIVE) || is_ad_word(&w) {
+    if matches_any(&w, COMMENT_WORDS) {
         return true;
     }
-    matches_any(&w, WEAK_NEGATIVE) && !matches_any(&w, POSITIVE)
+    let negative = matches_any(&w, STRONG_NEGATIVE)
+        || is_ad_word(&w)
+        || w.iter().any(|word| EXACT_NEGATIVE.contains(&word.as_str()))
+        || (matches_any(&w, WEAK_NEGATIVE) && !matches_any(&w, POSITIVE));
+    // Class names are hints. A wrapper that holds real prose is content,
+    // whatever it is called (`has-sidebar`, `page-ad-margins`, `widget-wrap`).
+    negative && !holds_prose(el)
+}
+
+/// True when the element contains several paragraphs of real prose.
+fn holds_prose(el: ElementRef) -> bool {
+    el.descendants()
+        .filter_map(ElementRef::wrap)
+        .filter(|d| d.value().name() == "p")
+        .filter(|p| crate::text::collapsed_len(*p) >= PROSE_CHARS)
+        .take(PROSE_PARAGRAPHS)
+        .count()
+        >= PROSE_PARAGRAPHS
 }
 
 /// True when the element contains any element with one of the given tag names.
@@ -157,4 +215,50 @@ pub(crate) fn has_descendant(el: ElementRef, names: &[&str]) -> bool {
         .filter_map(ElementRef::wrap)
         .skip(1)
         .any(|d| names.contains(&d.value().name()))
+}
+
+/// Containers checked for leftover furniture inside the main content.
+const CONTAINERS: &[&str] = &["div", "section", "ul", "ol", "table", "form", "fieldset"];
+
+/// True for a container inside the main content that looks like furniture
+/// rather than text: link lists, galleries, forms, embeds and tiny fragments.
+/// Adapted from the "clean conditionally" step of Readability.
+pub(crate) fn is_junk_container(el: ElementRef) -> bool {
+    let name = el.value().name();
+    if !CONTAINERS.contains(&name) {
+        return false;
+    }
+    let text: String = el.text().collect();
+    if text
+        .chars()
+        .filter(|c| matches!(c, ',' | '،' | '，'))
+        .count()
+        >= 10
+    {
+        return false;
+    }
+    let count = |tags: &[&str]| {
+        el.descendants()
+            .filter_map(ElementRef::wrap)
+            .filter(|d| tags.contains(&d.value().name()))
+            .count()
+    };
+    let paragraphs = count(&["p"]);
+    let images = count(&["img"]);
+    let inputs = count(&["input", "select", "textarea", "button"]);
+    let embeds = count(&["iframe", "video", "object", "embed"]);
+    let len = crate::text::collapsed_len(el);
+    let links = crate::score::link_density(el);
+    let weight = class_weight(el);
+    let is_list = name == "ul" || name == "ol";
+    let holds_structure = has_descendant(el, &["h1", "h2", "h3", "h4", "h5", "h6", "pre", "table"]);
+
+    (images > 1 && paragraphs * 2 < images)
+        || (inputs > 0 && inputs * 3 > paragraphs)
+        || (!is_list && len < 25 && (images == 0 || images > 2) && !holds_structure)
+        || (!is_list && weight < 25.0 && links > 0.2)
+        || (weight >= 25.0 && links > 0.5)
+        || (is_list && links > 0.5)
+        || (embeds == 1 && len < 75)
+        || embeds > 1
 }

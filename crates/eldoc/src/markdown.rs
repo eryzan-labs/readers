@@ -50,8 +50,12 @@ pub(crate) fn block_md(block: &Block) -> String {
             })
             .collect::<Vec<_>>()
             .join("\n"),
-        BlockKind::Image { alt, src } => {
-            format!("![{}]({})", escape_text(alt), src.as_deref().unwrap_or(""))
+        BlockKind::Image { alt, src, caption } => {
+            let image = format!("![{}]({})", escape_text(alt), src.as_deref().unwrap_or(""));
+            match caption.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
+                Some(caption) => format!("{image}\n*{}*", escape_text(caption)),
+                None => image,
+            }
         }
         BlockKind::PageBreak => "---".to_owned(),
     }

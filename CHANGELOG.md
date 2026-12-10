@@ -16,3 +16,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - elweb: main-content extraction from HTML (boilerplate removal, text scoring,
   conversion to eldoc) with title, author, date, language and canonical URL from
   Open Graph, JSON-LD and meta tags.
+- elweb: link lists, galleries, embeds and short fragments inside the article are removed;
+  articles split across several containers are joined; figure captions stay with their
+  image.
+- eldoc: images carry an optional caption; plain-text output leaves images out.
+- Benchmark on the Article Extraction Benchmark (`bench/`): F1 0.965 at 0.96 ms per page.

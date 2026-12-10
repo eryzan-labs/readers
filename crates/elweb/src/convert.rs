@@ -5,7 +5,7 @@ use scraper::ElementRef;
 use scraper::node::Node;
 use url::Url;
 
-use crate::clean::{has_descendant, is_boilerplate};
+use crate::clean::{has_descendant, is_boilerplate, is_junk_container};
 use crate::text::collapse;
 
 /// Tags that start a new block. Everything else is treated as inline text.
@@ -48,6 +48,13 @@ pub(crate) struct Converter<'a> {
 }
 
 impl Converter<'_> {
+    /// Converts `el` itself into blocks.
+    pub(crate) fn element(&self, el: ElementRef) -> Vec<Block> {
+        let mut out = Vec::new();
+        self.block(el, &mut out);
+        out
+    }
+
     /// Converts the children of `el` into blocks.
     pub(crate) fn blocks(&self, el: ElementRef) -> Vec<Block> {
         let mut out = Vec::new();
@@ -64,7 +71,7 @@ impl Converter<'_> {
                     let Some(c) = ElementRef::wrap(child) else {
                         continue;
                     };
-                    if is_boilerplate(c) {
+                    if is_boilerplate(c) || is_junk_container(c) {
                         continue;
                     }
                     if is_block(c) || has_descendant(c, BLOCK_TAGS) {
@@ -133,10 +140,11 @@ impl Converter<'_> {
                 }
             }
             "img" => {
-                if let Some(block) = self.image(el) {
+                if let Some(block) = self.image(el, None) {
                     out.push(block);
                 }
             }
+            "figure" => self.figure(el, out),
             "hr" => {}
             _ => self.walk(el, out),
         }
@@ -199,7 +207,29 @@ impl Converter<'_> {
         }
     }
 
-    fn image(&self, el: ElementRef) -> Option<Block> {
+    /// A figure with an image becomes one image block carrying its caption.
+    /// Other figures (code listings, quotes, tables) are converted normally.
+    fn figure(&self, el: ElementRef, out: &mut Vec<Block>) {
+        let img = el
+            .descendants()
+            .filter_map(ElementRef::wrap)
+            .find(|d| d.value().name() == "img");
+        let Some(img) = img else {
+            self.walk(el, out);
+            return;
+        };
+        let caption = el
+            .descendants()
+            .filter_map(ElementRef::wrap)
+            .find(|d| d.value().name() == "figcaption")
+            .map(|c| collapse(&c.text().collect::<String>()))
+            .filter(|c| !c.is_empty());
+        if let Some(block) = self.image(img, caption) {
+            out.push(block);
+        }
+    }
+
+    fn image(&self, el: ElementRef, caption: Option<String>) -> Option<Block> {
         let e = el.value();
         let src = e
             .attr("src")
@@ -212,6 +242,7 @@ impl Converter<'_> {
         Some(Block::new(BlockKind::Image {
             alt: collapse(e.attr("alt").unwrap_or("")),
             src: Some(self.resolve(src)),
+            caption,
         }))
     }
 

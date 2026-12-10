@@ -7,8 +7,11 @@ use std::collections::HashMap;
 use scraper::ElementRef;
 use scraper::node::Node;
 
-use crate::clean::{class_weight, is_boilerplate};
+use crate::clean::{class_weight, is_boilerplate, is_junk_container};
 use crate::text::collapsed_len;
+
+/// How many strong candidates must share an ancestor for it to be chosen.
+const MIN_SHARED: usize = 3;
 
 /// Minimum length, in characters, of a text block that counts as content.
 const MIN_TEXT: usize = 25;
@@ -37,25 +40,20 @@ const BLOCK_CHILDREN: &[&str] = &[
     "figure",
 ];
 
-/// Returns the element that most likely holds the page's main content.
-pub(crate) fn find_root(body: ElementRef<'_>) -> ElementRef<'_> {
+/// Returns the elements that most likely hold the page's main content, in
+/// document order: the best container and any siblings that continue it.
+pub(crate) fn find_content(body: ElementRef<'_>) -> Vec<ElementRef<'_>> {
     let mut scores: HashMap<_, (ElementRef, f32)> = HashMap::new();
     let mut scored = Vec::new();
     collect_scored(body, &mut scored);
 
-    for el in scored {
-        let len = collapsed_len(el);
-        if len < MIN_TEXT {
+    for piece in scored {
+        if piece.len < MIN_TEXT {
             continue;
         }
-        let text: String = el.text().collect();
-        let commas = text
-            .chars()
-            .filter(|c| matches!(c, ',' | '،' | '，'))
-            .count();
-        let points = 1.0 + commas as f32 + (len as f32 / 100.0).min(3.0);
+        let points = 1.0 + piece.commas as f32 + (piece.len as f32 / 100.0).min(3.0);
 
-        let mut ancestor = el.parent().and_then(ElementRef::wrap);
+        let mut ancestor = Some(piece.owner);
         for level in 0..3 {
             let Some(a) = ancestor else { break };
             let divider = match level {
@@ -71,44 +69,168 @@ pub(crate) fn find_root(body: ElementRef<'_>) -> ElementRef<'_> {
         }
     }
 
-    let mut best: Option<(ElementRef, f32)> = None;
-    for (el, score) in scores.values() {
-        let final_score = score * (1.0 - link_density(*el));
-        if best.is_none_or(|(_, s)| final_score > s) {
-            best = Some((*el, final_score));
-        }
-    }
-    let Some((top, top_score)) = best else {
-        return body;
+    let mut ranked: Vec<(ElementRef, f32)> = scores
+        .values()
+        .map(|(el, score)| (*el, score * (1.0 - link_density(*el))))
+        .collect();
+    ranked.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let Some(&(mut top, top_score)) = ranked.first() else {
+        return vec![body];
     };
 
-    // Content is sometimes split across sibling containers. If a sibling also
-    // scores well, use the shared parent instead.
-    let threshold = (top_score * 0.2).max(10.0);
-    let strong_sibling = scores.values().any(|(el, score)| {
-        el.id() != top.id()
-            && el.parent().map(|p| p.id()) == top.parent().map(|p| p.id())
-            && score * (1.0 - link_density(*el)) >= threshold
-    });
-    if strong_sibling && let Some(parent) = top.parent().and_then(ElementRef::wrap) {
-        return parent;
+    // When several strong candidates share an ancestor, the article is that
+    // ancestor: sites often split one story across several containers.
+    let alternatives: Vec<ElementRef> = ranked
+        .iter()
+        .skip(1)
+        .take(4)
+        .filter(|(_, s)| *s >= top_score * 0.75)
+        .map(|(el, _)| *el)
+        .collect();
+    if alternatives.len() >= MIN_SHARED {
+        let mut ancestor = top.parent().and_then(ElementRef::wrap);
+        while let Some(a) = ancestor {
+            if a.id() == body.id() {
+                break;
+            }
+            let shared = alternatives
+                .iter()
+                .filter(|alt| is_ancestor(a, **alt))
+                .count();
+            if shared >= MIN_SHARED {
+                top = a;
+                break;
+            }
+            ancestor = a.parent().and_then(ElementRef::wrap);
+        }
     }
-    top
+
+    // A wrapper with nothing else in it adds nothing; look at its parent.
+    while let Some(parent) = top.parent().and_then(ElementRef::wrap) {
+        if parent.id() == body.id() || parent.children().filter_map(ElementRef::wrap).count() != 1 {
+            break;
+        }
+        top = parent;
+    }
+
+    with_siblings(top, top_score, &scores)
 }
 
-/// Collects elements whose text should be scored, skipping boilerplate.
-fn collect_scored<'a>(el: ElementRef<'a>, out: &mut Vec<ElementRef<'a>>) {
-    for child in el.children().filter_map(ElementRef::wrap) {
-        if is_boilerplate(child) {
-            continue;
+/// The top candidate plus siblings that look like part of the same article,
+/// in document order.
+fn with_siblings<'a>(
+    top: ElementRef<'a>,
+    top_score: f32,
+    scores: &HashMap<ego_tree::NodeId, (ElementRef<'a>, f32)>,
+) -> Vec<ElementRef<'a>> {
+    let Some(parent) = top.parent().and_then(ElementRef::wrap) else {
+        return vec![top];
+    };
+    let threshold = (top_score * 0.2).max(10.0);
+    let top_class = top.value().attr("class").filter(|c| !c.is_empty());
+
+    let siblings: Vec<ElementRef> = parent.children().filter_map(ElementRef::wrap).collect();
+    let mut keep: Vec<bool> = siblings
+        .iter()
+        .map(|sib| {
+            if sib.id() == top.id() {
+                return true;
+            }
+            if is_boilerplate(*sib) || is_junk_container(*sib) {
+                return false;
+            }
+            let mut score = scores.get(&sib.id()).map_or(0.0, |(_, s)| *s);
+            if top_class.is_some() && sib.value().attr("class") == top_class {
+                score += top_score * 0.2;
+            }
+            if score >= threshold {
+                return true;
+            }
+            if sib.value().name() == "p" {
+                let len = collapsed_len(*sib);
+                let links = link_density(*sib);
+                let text: String = sib.text().collect();
+                let sentence = text.contains(". ") || text.trim_end().ends_with('.');
+                return (len > 80 && links < 0.25) || (len > 0 && links == 0.0 && sentence);
+            }
+            false
+        })
+        .collect();
+
+    // Keep a heading that introduces a kept block.
+    for i in 0..siblings.len().saturating_sub(1) {
+        let name = siblings[i].value().name();
+        if !keep[i] && keep[i + 1] && matches!(name, "h2" | "h3" | "h4" | "h5" | "h6") {
+            keep[i] = true;
         }
-        let name = child.value().name();
-        let text_only_div = (name == "div" || name == "section") && !has_block_child(child);
-        if SCORED.contains(&name) || text_only_div {
-            out.push(child);
-        } else {
-            collect_scored(child, out);
+    }
+
+    siblings
+        .into_iter()
+        .zip(keep)
+        .filter_map(|(sib, k)| k.then_some(sib))
+        .collect()
+}
+
+fn is_ancestor(ancestor: ElementRef, el: ElementRef) -> bool {
+    el.ancestors().any(|a| a.id() == ancestor.id())
+}
+
+/// A run of text to score, and the element that receives its points first.
+struct Piece<'a> {
+    owner: ElementRef<'a>,
+    len: usize,
+    commas: usize,
+}
+
+fn count_commas(text: &str) -> usize {
+    text.chars()
+        .filter(|c| matches!(c, ',' | '،' | '，'))
+        .count()
+}
+
+/// Collects text to score, skipping boilerplate. Paragraph-like elements
+/// give their points to their parent. Loose text sitting directly in a
+/// container (not wrapped in `<p>`) counts as a paragraph of that container.
+fn collect_scored<'a>(el: ElementRef<'a>, out: &mut Vec<Piece<'a>>) {
+    let mut loose = String::new();
+    for child in el.children() {
+        match child.value() {
+            Node::Text(text) => loose.push_str(text),
+            Node::Element(_) => {
+                let Some(child) = ElementRef::wrap(child) else {
+                    continue;
+                };
+                if is_boilerplate(child) {
+                    continue;
+                }
+                let name = child.value().name();
+                let text_only_div = (name == "div" || name == "section") && !has_block_child(child);
+                if SCORED.contains(&name) || text_only_div {
+                    if let Some(parent) = child.parent().and_then(ElementRef::wrap) {
+                        let text: String = child.text().collect();
+                        out.push(Piece {
+                            owner: parent,
+                            len: collapsed_len(child),
+                            commas: count_commas(&text),
+                        });
+                    }
+                } else if BLOCK_CHILDREN.contains(&name) || has_block_child(child) {
+                    collect_scored(child, out);
+                } else {
+                    loose.extend(child.text());
+                }
+            }
+            _ => {}
         }
+    }
+    let len = crate::text::collapse(&loose).chars().count();
+    if len > 0 && has_block_child(el) {
+        out.push(Piece {
+            owner: el,
+            len,
+            commas: count_commas(&loose),
+        });
     }
 }
 

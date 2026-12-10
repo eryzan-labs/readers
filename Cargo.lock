@@ -102,6 +102,7 @@ dependencies = [
 name = "elweb"
 version = "0.1.0"
 dependencies = [
+ "ego-tree",
  "eldoc",
  "scraper",
  "serde_json",

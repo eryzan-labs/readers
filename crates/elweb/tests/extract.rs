@@ -178,3 +178,94 @@ fn empty_page_gives_empty_document() {
     let doc = elweb::extract("");
     assert!(doc.blocks.is_empty());
 }
+
+const LONG: &str =
+    "This sentence is long enough to count as real prose, with commas, clauses and a full stop.";
+
+#[test]
+fn wrapper_class_names_do_not_hide_the_article() {
+    for class in [
+        "has-sidebar",
+        "page-ad-margins",
+        "elementor-widget-container",
+        "pageRow",
+    ] {
+        let html = format!(
+            r#"<body><div class="{class}"><div class="body"><p>{LONG}</p><p>{LONG}</p><p>{LONG}</p></div></div></body>"#
+        );
+        let md = elweb::extract(&html).to_markdown();
+        assert_eq!(
+            md.matches("This sentence").count(),
+            3,
+            "class {class:?} hid the article"
+        );
+    }
+}
+
+#[test]
+fn page_wide_form_is_not_furniture() {
+    let html = format!(
+        r#"<body><form id="aspnetForm"><div><p>{LONG}</p><p>{LONG}</p><p>{LONG}</p></div></form></body>"#
+    );
+    assert_eq!(
+        elweb::extract(&html)
+            .to_markdown()
+            .matches("This sentence")
+            .count(),
+        3
+    );
+}
+
+#[test]
+fn loose_text_in_a_container_is_found() {
+    let html = format!(
+        r#"<body><div class="menu"><ul><li><a href="/a">One</a></li><li><a href="/b">Two</a></li></ul></div>
+        <div class="col"><p class="title">Headline</p>{LONG} {LONG}<br><br>{LONG}</div></body>"#
+    );
+    let md = elweb::extract(&html).to_markdown();
+    assert_eq!(md.matches("This sentence").count(), 3, "{md}");
+    assert!(!md.contains("One"));
+}
+
+#[test]
+fn article_split_across_containers_is_joined() {
+    let part = format!("<p>{LONG}</p><p>{LONG}</p>");
+    let html = format!(
+        r#"<body><article>
+            <div class="body-part">{part}</div>
+            <div class="ad-slot">Advertisement</div>
+            <div class="body-part">{part}</div>
+            <div class="body-part">{part}</div>
+            <div class="body-part">{part}</div>
+        </article></body>"#
+    );
+    let md = elweb::extract(&html).to_markdown();
+    assert_eq!(md.matches("This sentence").count(), 8, "{md}");
+    assert!(!md.contains("Advertisement"));
+}
+
+#[test]
+fn link_lists_inside_the_article_are_dropped() {
+    let html = format!(
+        r#"<body><article><p>{LONG}</p><p>{LONG}</p>
+        <ul><li><a href="/1">Another story about something</a></li><li><a href="/2">Yet another story here</a></li></ul>
+        <p>{LONG}</p></article></body>"#
+    );
+    let md = elweb::extract(&html).to_markdown();
+    assert!(!md.contains("Another story"), "{md}");
+    assert_eq!(md.matches("This sentence").count(), 3);
+}
+
+#[test]
+fn figure_caption_goes_with_its_image() {
+    let html = format!(
+        r#"<body><article><p>{LONG}</p><figure><img src="/a.jpg" alt="A chart">
+        <figcaption>Sales by month. Photo: Jane Doe</figcaption></figure><p>{LONG}</p></article></body>"#
+    );
+    let doc = elweb::extract_from(&html, "https://example.com/post");
+    assert!(
+        doc.to_markdown()
+            .contains("![A chart](https://example.com/a.jpg)\n*Sales by month. Photo: Jane Doe*")
+    );
+    assert!(!doc.to_text().contains("Photo"));
+}

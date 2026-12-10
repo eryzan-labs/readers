@@ -47,7 +47,7 @@ Every block has a `type`, the fields for that type, and two optional fields:
 | `table` | `header_rows` (integer, default 0), `rows` (array of arrays of Cell) |
 | `code` | `text` (string), `language` (optional string) |
 | `quote` | `blocks` (array of Block) |
-| `image` | `alt` (string), `src` (optional string) |
+| `image` | `alt` (string), `src` (optional string), `caption` (optional string) |
 | `page_break` | none |
 
 A **Cell** is `{ "content": [Inline], "col_span": 1, "row_span": 1 }`. Spans default to 1

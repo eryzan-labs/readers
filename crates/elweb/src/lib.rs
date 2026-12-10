@@ -67,10 +67,13 @@ fn extract_inner(html: &str, base: Option<&Url>) -> Document {
         .unwrap_or_else(|| page.root_element());
 
     let converter = Converter { base };
-    let root = score::find_root(body);
-    let mut blocks = converter.blocks(root);
-    if blocks.is_empty() && root.id() != body.id() {
-        blocks = converter.blocks(body);
+    let content = score::find_content(body);
+    let mut blocks: Vec<_> = content
+        .iter()
+        .flat_map(|el| converter.element(*el))
+        .collect();
+    if blocks.is_empty() && content.iter().all(|el| el.id() != body.id()) {
+        blocks = converter.element(body);
     }
 
     Document { meta, blocks }

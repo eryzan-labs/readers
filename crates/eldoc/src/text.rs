@@ -4,7 +4,8 @@ use crate::model::{Block, BlockKind, Document, Inline};
 
 impl Document {
     /// The document's content as plain text: blocks separated by blank lines,
-    /// list items starting with `- `, table cells separated by tabs.
+    /// list items starting with `- `, table cells separated by tabs. Images,
+    /// with their descriptions and captions, are left out.
     pub fn to_text(&self) -> String {
         let mut out = blocks_text(&self.blocks, "\n\n");
         out.push('\n');
@@ -47,7 +48,8 @@ fn block_text(block: &Block) -> String {
             .join("\n"),
         BlockKind::Code { text, .. } => text.trim_end_matches('\n').to_owned(),
         BlockKind::Quote { blocks } => blocks_text(blocks, "\n\n"),
-        BlockKind::Image { alt, .. } => alt.clone(),
+        // Images are not text; their descriptions and captions are left out.
+        BlockKind::Image { .. } => String::new(),
         BlockKind::PageBreak => String::new(),
     }
 }

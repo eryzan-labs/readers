@@ -96,6 +96,7 @@ pub enum BlockKind {
     Quote {
         blocks: Vec<Block>,
     },
+    /// An image. `alt` describes it; `caption` is the visible caption, if any.
     Image {
         alt: String,
         #[cfg_attr(
@@ -103,6 +104,11 @@ pub enum BlockKind {
             serde(default, skip_serializing_if = "Option::is_none")
         )]
         src: Option<String>,
+        #[cfg_attr(
+            feature = "serde",
+            serde(default, skip_serializing_if = "Option::is_none")
+        )]
+        caption: Option<String>,
     },
     /// The end of a page, slide or sheet in the original.
     PageBreak,

@@ -26,15 +26,30 @@ Try it on a saved page:
 cargo run -p elweb --example show -- page.html https://example.com/blog/post
 ```
 
+## Quality and speed
+
+On the [Article Extraction Benchmark](https://github.com/scrapinghub/article-extraction-benchmark)
+(181 news and blog pages), measured on the same machine:
+
+| Extractor | F1 | Time per page |
+|---|---|---|
+| **elweb 0.1.0** | **0.965** | **0.96 ms** |
+| trafilatura 2.4.0 | 0.960 | 6.74 ms |
+
+See [bench/](../../bench) for how to reproduce this and for notes on the method.
+
 ## How it works
 
 1. **Clean:** elements that never hold main content (scripts, styles, forms, `nav`,
    `aside`, `footer`, hidden elements, ARIA landmarks for navigation) are skipped, as are
    elements whose class or id names mark them as comments, sharing, cookies, ads and so on.
-2. **Score:** every paragraph-like block with real text gives points to the elements
-   that contain it. Long text and commas add points; links take them away.
-3. **Choose:** the highest-scoring container is the main content. If a sibling scores
-   well too, their shared parent is used.
+2. **Score:** every paragraph-like block with real text, including loose text not wrapped
+   in `<p>`, gives points to the elements that contain it. Long text and commas add points;
+   links take them away. Class names are hints only: a wrapper holding several real
+   paragraphs is kept whatever it is called.
+3. **Choose:** the highest-scoring container is the main content. When several strong
+   candidates share an ancestor, that ancestor is used; sibling blocks that continue the
+   article are added.
 4. **Convert:** the chosen content becomes eldoc blocks. Relative links and image paths
    become full URLs when the page address is known.
 5. **Metadata:** Open Graph and article tags, JSON-LD structured data, standard `<meta>`

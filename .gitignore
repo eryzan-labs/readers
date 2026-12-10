@@ -1,3 +1,6 @@
 /target
 .DS_Store
 *.swp
+/bench/data/
+/bench/.venv/
+/bench/results/*.json

@@ -127,3 +127,19 @@ fn origin_and_flags_are_kept() {
     assert_eq!(block.origin, Some(Origin::Page { page: 4 }));
     assert_eq!(block.flags, vec![Flag::Scanned]);
 }
+
+#[test]
+fn image_caption_in_markdown_but_not_in_text() {
+    let doc = Document::new()
+        .with(Block::paragraph("Before."))
+        .with(Block::new(BlockKind::Image {
+            alt: "Chart".into(),
+            src: Some("chart.png".into()),
+            caption: Some("Sales by month.".into()),
+        }));
+    assert_eq!(
+        doc.to_markdown(),
+        "Before.\n\n![Chart](chart.png)\n*Sales by month.*\n"
+    );
+    assert_eq!(doc.to_text(), "Before.\n");
+}
