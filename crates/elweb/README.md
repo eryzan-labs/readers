@@ -26,6 +26,28 @@ Try it on a saved page:
 cargo run -p elweb --example show -- page.html https://example.com/blog/post
 ```
 
+## Command line
+
+```bash
+cargo install elweb
+```
+
+```bash
+elweb page.html                                   # Markdown
+elweb --format text page.html                     # plain text
+elweb --format json --url https://example.com/post page.html   # eldoc JSON with metadata
+curl -s https://example.com/post | elweb --url https://example.com/post --title
+```
+
+| Option | Meaning |
+|---|---|
+| `-f`, `--format` | `markdown` (default), `text` or `json` |
+| `-u`, `--url` | the page's address, used to make links and images absolute |
+| `-t`, `--title` | start the output with the page's title |
+
+elweb reads a file, or standard input when no file is given. It does not fetch pages
+itself; use `curl` or any other tool for that. Pages are read as UTF-8.
+
 ## Quality and speed
 
 Measured on the same machine against trafilatura 2.4.0 (F1, higher is better):

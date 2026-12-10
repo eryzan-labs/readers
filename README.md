@@ -6,7 +6,7 @@ into clean, structured text for AI, search and data tools.
 | Crate | What it does | Status |
 |---|---|---|
 | [`eldoc`](crates/eldoc) | Shared document format: headings, paragraphs, lists, tables, sources | Ready for review |
-| [`elweb`](crates/elweb) | Clean main text from web pages | In progress |
+| [`elweb`](crates/elweb) | Clean main text from web pages, as a library and a command | Ready for review |
 | `eloffice` | Word, PowerPoint, Excel | Planned |
 | `elpdf` | Normal PDFs, with hard pages flagged | Planned |
 
