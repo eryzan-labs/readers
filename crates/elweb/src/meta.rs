@@ -113,6 +113,22 @@ fn short_date(date: &str) -> String {
 }
 
 /// Objects found in `<script type="application/ld+json">` blocks.
+/// The article text a page declares in its JSON-LD `articleBody`, split into
+/// paragraphs. Pages that build their text with JavaScript often carry it
+/// here.
+pub(crate) fn article_body(html: &Html) -> Vec<String> {
+    let ld = JsonLd::read(html);
+    let body =
+        ld.0.iter()
+            .filter_map(|o| o.get("articleBody")?.as_str())
+            .max_by_key(|b| b.len())
+            .unwrap_or("");
+    body.split("\n")
+        .map(collapse)
+        .filter(|p| !p.is_empty())
+        .collect()
+}
+
 struct JsonLd(Vec<Value>);
 
 impl JsonLd {

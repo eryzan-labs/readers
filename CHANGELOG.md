@@ -22,5 +22,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - eldoc: images carry an optional caption; plain-text output leaves images out.
 - elweb: wrappers holding real prose are never removed, including posts written with
   `<br>` instead of `<p>`.
-- Benchmarks (`bench/`): F1 0.963 on the Article Extraction Benchmark and 0.892 on the
-  trafilatura evaluation set, at about 1 ms per page.
+- elweb: articles split into one box per paragraph are found whole; short link-only
+  lines ("Read more: ...") are dropped; a page's JSON-LD `articleBody` is used when the
+  markup holds much less text.
+- Benchmarks (`bench/`): F1 0.965 on the Article Extraction Benchmark and 0.902 on the
+  trafilatura evaluation set, at about 1.3 ms per page.

@@ -24,8 +24,8 @@ extraction time only, excluding file reading.
 
 | Extractor | F1 | Precision | Recall | Time per page |
 |---|---|---|---|---|
-| **elweb 0.1.0** | **0.963** | 0.943 | 0.983 | **0.96 ms** |
-| trafilatura 2.4.0 | 0.960 | 0.942 | 0.978 | 6.74 ms |
+| **elweb 0.1.0** | **0.965** | 0.945 | 0.986 | **1.3 ms** |
+| trafilatura 2.4.0 | 0.960 | 0.942 | 0.978 | 6.3 ms |
 
 Other results published with the benchmark: rs_trafilatura 0.970, go-trafilatura 0.960,
 Readability.js 0.947, newspaper 0.949.
@@ -54,14 +54,23 @@ bench/.venv/bin/python bench/trafilatura_eval.py
 
 | Extractor | F1 | Precision | Recall | Time per page |
 |---|---|---|---|---|
-| trafilatura 2.4.0 (default) | **0.928** | 0.908 | **0.948** | 8.2 ms |
-| trafilatura 2.4.0 (fast) | 0.922 | 0.908 | 0.936 | 6.5 ms |
-| **elweb 0.1.0** | 0.892 | 0.894 | 0.890 | **1.1 ms** |
+| trafilatura 2.4.0 (default) | **0.928** | **0.908** | **0.948** | 8.0 ms |
+| trafilatura 2.4.0 (fast) | 0.922 | **0.908** | 0.936 | 6.7 ms |
+| **elweb 0.1.0** | 0.902 | 0.891 | 0.913 | **1.3 ms** |
 
 On this set elweb is behind trafilatura, mainly on recall: it misses text on more pages.
 The set was built alongside trafilatura and is part of its test suite, so trafilatura is
 tuned to it; it is still the broader test (990 pages, many page types, many languages).
 
-Two general bugs found here were fixed (a page wrapper with a large menu was removed with
-the article inside it; posts written with `<br>` instead of `<p>` were not seen as prose).
-After those fixes this set is no longer untouched by tuning either.
+This set has been used for tuning, so it is no longer an untouched test. To keep that
+honest, changes were made while looking only at the even-numbered pages; the odd-numbered
+half was held back and only scored:
+
+| elweb on the trafilatura set | Before tuning | After tuning |
+|---|---|---|
+| Tuning half (495 pages) | 0.894 | 0.902 |
+| Held-back half (495 pages) | 0.889 | 0.901 |
+
+The held-back half improved as much as the tuning half, so the changes are general rules
+rather than fixes for particular sites. The remaining gap is mostly page types other than
+articles: product pages, photo galleries with text in captions, event listings and forums.

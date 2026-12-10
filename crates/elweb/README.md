@@ -32,11 +32,11 @@ Measured on the same machine against trafilatura 2.4.0 (F1, higher is better):
 
 | Test set | elweb | trafilatura | elweb time per page | trafilatura time per page |
 |---|---|---|---|---|
-| [Article Extraction Benchmark](https://github.com/scrapinghub/article-extraction-benchmark) (181 news pages) | **0.963** | 0.960 | **0.96 ms** | 6.7 ms |
-| [trafilatura evaluation set](https://github.com/adbar/trafilatura/tree/master/tests) (990 mixed pages) | 0.892 | **0.928** | **1.1 ms** | 8.2 ms |
+| [Article Extraction Benchmark](https://github.com/scrapinghub/article-extraction-benchmark) (181 news pages) | **0.965** | 0.960 | **1.3 ms** | 6.3 ms |
+| [trafilatura evaluation set](https://github.com/adbar/trafilatura/tree/master/tests) (990 mixed pages) | 0.902 | **0.928** | **1.3 ms** | 8.0 ms |
 
-elweb is on par with trafilatura for news articles and behind it on other page types,
-at about 7 times the speed.
+elweb is on par with trafilatura for news articles and somewhat behind it on other page
+types, such as product pages and photo galleries, at about 5 times the speed.
 
 See [bench/](../../bench) for how to reproduce this and for notes on the method.
 
@@ -50,8 +50,10 @@ See [bench/](../../bench) for how to reproduce this and for notes on the method.
    links take them away. Class names are hints only: a wrapper holding several real
    paragraphs is kept whatever it is called.
 3. **Choose:** the highest-scoring container is the main content. When several strong
-   candidates share an ancestor, that ancestor is used; sibling blocks that continue the
-   article are added.
+   candidates share an ancestor, or an ancestor holds clearly more real prose (sites that
+   put each paragraph in its own box), that ancestor is used; sibling blocks that
+   continue the article are added. If the page declares a much longer article text in
+   its JSON-LD data (pages built by JavaScript), that text is used instead.
 4. **Convert:** the chosen content becomes eldoc blocks. Relative links and image paths
    become full URLs when the page address is known.
 5. **Metadata:** Open Graph and article tags, JSON-LD structured data, standard `<meta>`

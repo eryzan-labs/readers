@@ -34,11 +34,15 @@ mod meta;
 mod score;
 mod text;
 
-use eldoc::Document;
+use eldoc::{Block, Document};
 use scraper::{Html, Selector};
 use url::Url;
 
 use crate::convert::Converter;
+
+/// Minimum length of a declared article text (JSON-LD `articleBody`) before
+/// it can replace the text found in the markup.
+const DECLARED_MIN: usize = 500;
 
 /// Extracts the main content of an HTML page.
 pub fn extract(html: &str) -> Document {
@@ -74,6 +78,20 @@ fn extract_inner(html: &str, base: Option<&Url>) -> Document {
         .collect();
     if blocks.is_empty() && content.iter().all(|el| el.id() != body.id()) {
         blocks = converter.element(body);
+    }
+
+    // When the page's declared article text is much longer than what was
+    // found in the markup, the markup was probably filled in by JavaScript.
+    let declared = meta::article_body(&page);
+    let declared_len: usize = declared.iter().map(|p| p.chars().count()).sum();
+    if declared_len >= DECLARED_MIN {
+        let found = Document {
+            meta: Default::default(),
+            blocks: blocks.clone(),
+        };
+        if declared_len > found.to_text().chars().count() * 2 {
+            blocks = declared.into_iter().map(Block::paragraph).collect();
+        }
     }
 
     Document { meta, blocks }

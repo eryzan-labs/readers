@@ -291,3 +291,38 @@ fn post_written_with_line_breaks_is_kept() {
     let md = elweb::extract(&html).to_markdown();
     assert_eq!(md.matches("This sentence").count(), 3, "{md}");
 }
+
+#[test]
+fn paragraphs_in_separate_boxes_are_joined() {
+    let boxes: String = (0..4)
+        .map(|_| format!(r#"<div class="con"><div class="mod"><div class="box"><p>{LONG}</p></div></div></div>"#))
+        .collect();
+    let html = format!(
+        r#"<body><div class="section"><div class="con"><div class="article-meta"><p>Updated: 20 April 2020, 14:57</p></div></div>{boxes}</div>
+        <ul class="menu"><li><a href="/a">Home</a></li><li><a href="/b">News</a></li></ul></body>"#
+    );
+    let md = elweb::extract(&html).to_markdown();
+    assert_eq!(md.matches("This sentence").count(), 4, "{md}");
+    assert!(!md.contains("Home"));
+}
+
+#[test]
+fn read_more_link_lines_are_dropped() {
+    let html = format!(
+        r#"<body><article><p>{LONG}</p><p>Read more: <a href="/other">Another story somewhere else on the site</a></p><p>{LONG}</p><p>{LONG}</p></article></body>"#
+    );
+    let md = elweb::extract(&html).to_markdown();
+    assert!(!md.contains("Read more"), "{md}");
+    assert_eq!(md.matches("This sentence").count(), 3);
+}
+
+#[test]
+fn declared_article_text_is_used_when_markup_is_empty() {
+    let body = [LONG; 8].join("\\n");
+    let html = format!(
+        r#"<html><head><script type="application/ld+json">{{"@type":"NewsArticle","headline":"Hi","articleBody":"{body}"}}</script></head>
+        <body><div id="app"><p>Loading…</p></div></body></html>"#
+    );
+    let doc = elweb::extract(&html);
+    assert_eq!(doc.to_markdown().matches("This sentence").count(), 8);
+}

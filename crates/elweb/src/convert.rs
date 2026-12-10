@@ -43,6 +43,9 @@ const BLOCK_TAGS: &[&str] = &[
     "picture",
 ];
 
+/// Share of link text above which a short paragraph is dropped.
+const LINK_PARAGRAPH: f32 = 0.6;
+
 pub(crate) struct Converter<'a> {
     pub(crate) base: Option<&'a Url>,
 }
@@ -145,6 +148,10 @@ impl Converter<'_> {
                 }
             }
             "figure" => self.figure(el, out),
+            // A short paragraph that is mostly a link ("Read more: ...",
+            // "See also: ...") points elsewhere and is not part of the text.
+            "p" if crate::score::link_density(el) > LINK_PARAGRAPH
+                && crate::text::collapsed_len(el) < 300 => {}
             "hr" => {}
             _ => self.walk(el, out),
         }

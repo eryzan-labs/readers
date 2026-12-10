@@ -47,6 +47,19 @@ pub(crate) fn find_content(body: ElementRef<'_>) -> Vec<ElementRef<'_>> {
     let mut scored = Vec::new();
     collect_scored(body, &mut scored);
 
+    // Real prose under each element, counted once for the whole page.
+    let mut prose: HashMap<_, usize> = HashMap::new();
+    for piece in &scored {
+        if piece.len >= MIN_PROSE && piece.links < 0.25 {
+            for a in std::iter::once(piece.owner)
+                .chain(piece.owner.ancestors().filter_map(ElementRef::wrap))
+            {
+                *prose.entry(a.id()).or_default() += piece.len;
+            }
+        }
+    }
+    let prose_len = |el: ElementRef| prose.get(&el.id()).copied().unwrap_or(0);
+
     for piece in scored {
         if piece.len < MIN_TEXT {
             continue;
@@ -74,6 +87,13 @@ pub(crate) fn find_content(body: ElementRef<'_>) -> Vec<ElementRef<'_>> {
         .map(|(el, score)| (*el, score * (1.0 - link_density(*el))))
         .collect();
     ranked.sort_by(|a, b| b.1.total_cmp(&a.1));
+    // A promising class name on a box with no real prose (a date line in an
+    // "article-meta" box, say) should not beat the text itself.
+    if let Some(pos) = ranked.iter().take(5).position(|(el, _)| prose_len(*el) > 0)
+        && pos > 0
+    {
+        ranked.drain(..pos);
+    }
     let Some(&(mut top, top_score)) = ranked.first() else {
         return vec![body];
     };
@@ -113,8 +133,36 @@ pub(crate) fn find_content(body: ElementRef<'_>) -> Vec<ElementRef<'_>> {
         top = parent;
     }
 
+    // Some sites put each paragraph in its own small box, so no single box
+    // scores well. Climb while an ancestor holds clearly more real prose.
+    // Wrappers that add no prose are climbed too, so that sibling blocks
+    // of the article are found at the right level.
+    let mut prose_here = prose_len(top);
+    let mut ancestor = top.parent().and_then(ElementRef::wrap);
+    while let Some(a) = ancestor {
+        if a.id() == body.id() || link_density(a) > 0.35 {
+            break;
+        }
+        let a_prose = prose_len(a);
+        if (a_prose == prose_here && link_density(a) < 0.1)
+            || a_prose as f32 >= prose_here as f32 * CLIMB_RATIO
+        {
+            top = a;
+            prose_here = a_prose;
+        } else {
+            break;
+        }
+        ancestor = a.parent().and_then(ElementRef::wrap);
+    }
+
     with_siblings(top, top_score, &scores)
 }
+
+/// How much more prose an ancestor must hold to replace the chosen container.
+const CLIMB_RATIO: f32 = 1.6;
+
+/// Minimum length of a block counted as prose when comparing containers.
+const MIN_PROSE: usize = 60;
 
 /// The top candidate plus siblings that look like part of the same article,
 /// in document order.
@@ -181,6 +229,7 @@ struct Piece<'a> {
     owner: ElementRef<'a>,
     len: usize,
     commas: usize,
+    links: f32,
 }
 
 fn count_commas(text: &str) -> usize {
@@ -213,6 +262,7 @@ fn collect_scored<'a>(el: ElementRef<'a>, out: &mut Vec<Piece<'a>>) {
                             owner: parent,
                             len: collapsed_len(child),
                             commas: count_commas(&text),
+                            links: link_density(child),
                         });
                     }
                 } else if BLOCK_CHILDREN.contains(&name) || has_block_child(child) {
@@ -230,6 +280,7 @@ fn collect_scored<'a>(el: ElementRef<'a>, out: &mut Vec<Piece<'a>>) {
             owner: el,
             len,
             commas: count_commas(&loose),
+            links: 0.0,
         });
     }
 }
