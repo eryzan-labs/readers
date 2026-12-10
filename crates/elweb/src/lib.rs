@@ -1,0 +1,77 @@
+//! # elweb
+//!
+//! Clean main text from web pages. elweb finds the main content of an HTML
+//! page, drops navigation, footers, banners, share buttons and other page
+//! furniture, and returns an [`eldoc::Document`] with headings, paragraphs,
+//! lists, tables, code, quotes, images and links, plus the page's title,
+//! author, date and language.
+//!
+//! ```
+//! let html = r#"
+//!   <html lang="en"><head><title>Refunds | Example</title></head>
+//!   <body>
+//!     <nav><a href="/">Home</a> <a href="/about">About</a></nav>
+//!     <article>
+//!       <h1>Refund policy</h1>
+//!       <p>Refunds above 50,000 need approval from the finance team, in writing.</p>
+//!       <p>Requests are answered within five working days of receipt.</p>
+//!     </article>
+//!     <footer>© Example Inc</footer>
+//!   </body></html>"#;
+//!
+//! let doc = elweb::extract(html);
+//! assert_eq!(doc.meta.language.as_deref(), Some("en"));
+//! assert!(doc.to_markdown().starts_with("# Refund policy"));
+//! assert!(!doc.to_markdown().contains("About"));
+//! ```
+//!
+//! elweb works on HTML you already have. It does not download pages or run
+//! JavaScript.
+
+mod clean;
+mod convert;
+mod meta;
+mod score;
+mod text;
+
+use eldoc::Document;
+use scraper::{Html, Selector};
+use url::Url;
+
+use crate::convert::Converter;
+
+/// Extracts the main content of an HTML page.
+pub fn extract(html: &str) -> Document {
+    extract_inner(html, None)
+}
+
+/// Extracts the main content of an HTML page that was loaded from `url`.
+///
+/// The address is recorded as the document's source and used to turn
+/// relative links and image paths into full URLs. If it is not a valid URL,
+/// it is still recorded but links are left as they are.
+pub fn extract_from(html: &str, url: &str) -> Document {
+    let mut doc = extract_inner(html, Url::parse(url).ok().as_ref());
+    doc.meta.source = Some(url.to_owned());
+    doc
+}
+
+fn extract_inner(html: &str, base: Option<&Url>) -> Document {
+    let page = Html::parse_document(html);
+    let meta = meta::metadata(&page, base);
+
+    let body_selector = Selector::parse("body").expect("valid selector");
+    let body = page
+        .select(&body_selector)
+        .next()
+        .unwrap_or_else(|| page.root_element());
+
+    let converter = Converter { base };
+    let root = score::find_root(body);
+    let mut blocks = converter.blocks(root);
+    if blocks.is_empty() && root.id() != body.id() {
+        blocks = converter.blocks(body);
+    }
+
+    Document { meta, blocks }
+}

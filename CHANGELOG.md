@@ -13,3 +13,6 @@ and versions follow [Semantic Versioning](https://semver.org/).
   `crates/eldoc/FORMAT.md`.
 - eldoc: `chunks()` splits a document into search-ready pieces labelled with their
   heading path.
+- elweb: main-content extraction from HTML (boilerplate removal, text scoring,
+  conversion to eldoc) with title, author, date, language and canonical URL from
+  Open Graph, JSON-LD and meta tags.

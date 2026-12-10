@@ -1,0 +1,18 @@
+[package]
+name = "elweb"
+description = "Clean main text from web pages: drops menus, footers, ads and banners, keeps headings, lists, tables and links."
+readme = "README.md"
+keywords = ["html", "readability", "boilerplate", "scraping", "markdown"]
+categories = ["text-processing", "parser-implementations", "web-programming"]
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+eldoc = { version = "0.1.0", path = "../eldoc" }
+scraper = "0.29.0"
+serde_json = "1.0.157"
+url = "2.5.9"

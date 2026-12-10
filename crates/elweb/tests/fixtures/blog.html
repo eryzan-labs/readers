@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <title>How we cut build times in half | Example Engineering</title>
+  <meta property="og:site_name" content="Example Engineering">
+  <meta property="og:title" content="How we cut build times in half">
+  <meta name="author" content="Asha Rao">
+  <meta property="article:published_time" content="2026-03-02T09:30:00Z">
+  <link rel="canonical" href="https://example.com/blog/build-times">
+  <script>window.dataLayer = [];</script>
+  <style>.hidden { display: none }</style>
+</head>
+<body>
+  <div id="cookie-banner" class="cookie-consent">We use cookies. <button>Accept all</button></div>
+  <header class="site-header">
+    <a href="/" class="logo">Example</a>
+    <nav><ul><li><a href="/blog">Blog</a></li><li><a href="/careers">Careers</a></li><li><a href="/contact">Contact</a></li></ul></nav>
+  </header>
+  <div class="layout">
+    <main>
+      <article class="post">
+        <header>
+          <h1>How we cut build times in half</h1>
+          <p class="byline">By Asha Rao · <time datetime="2026-03-02">2 March 2026</time></p>
+        </header>
+        <p>Our continuous integration pipeline had grown slow, taking almost <strong>forty minutes</strong> per run, and engineers were waiting instead of shipping.</p>
+        <p>We measured every step first. The results, shown below, surprised us: most of the time went to downloading dependencies again and again, not to compiling.</p>
+        <h2>What we changed</h2>
+        <ol>
+          <li>Cached dependencies between runs.</li>
+          <li>Split the test suite into <em>four parallel jobs</em>.</li>
+          <li>Moved slow integration tests to a nightly run.</li>
+        </ol>
+        <table>
+          <thead><tr><th>Step</th><th>Before</th><th>After</th></tr></thead>
+          <tbody>
+            <tr><td>Dependencies</td><td>18 min</td><td>2 min</td></tr>
+            <tr><td>Tests</td><td>15 min</td><td>9 min</td></tr>
+          </tbody>
+        </table>
+        <p>The cache key is built from the lock file, as in this snippet:</p>
+        <pre><code class="language-yaml">key: deps-${{ hashFiles('Cargo.lock') }}
+restore-keys: deps-</code></pre>
+        <blockquote><p>Measure first, then optimise. Guessing wastes more time than it saves.</p></blockquote>
+        <figure>
+          <img src="/img/chart.png" alt="Build time chart">
+          <figcaption>Build time over six weeks.</figcaption>
+        </figure>
+        <p>Read the <a href="/docs/ci">CI guide</a> for the full setup, or <a href="#comments">jump to comments</a>.</p>
+        <div class="share-buttons"><a href="https://twitter.com/share">Share on X</a> <a href="https://linkedin.com/share">Share on LinkedIn</a></div>
+        <img src="/pixel.gif" width="1" height="1" alt="">
+      </article>
+      <section class="related-posts">
+        <h3>Related posts</h3>
+        <ul><li><a href="/blog/a">Faster Docker builds</a></li><li><a href="/blog/b">Caching in CI, explained in detail</a></li></ul>
+      </section>
+      <section id="comments" class="comments">
+        <h3>3 comments</h3>
+        <p>Great post, thanks for sharing all of these details with us!</p>
+      </section>
+    </main>
+    <aside class="sidebar">
+      <h3>Subscribe</h3>
+      <p>Get our newsletter every week with the best engineering stories from the team.</p>
+    </aside>
+  </div>
+  <footer class="site-footer"><p>© 2026 Example Inc. All rights reserved. Privacy · Terms · Imprint</p></footer>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"BlogPosting","headline":"How we cut build times in half","author":{"@type":"Person","name":"Asha Rao"},"datePublished":"2026-03-02"}</script>
+</body>
+</html>
