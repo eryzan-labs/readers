@@ -35,5 +35,11 @@ and versions follow [Semantic Versioning](https://semver.org/).
   origins, and `scanned`, `complex_layout` and `broken_table` flags; running headers and
   page numbers are removed; `elpdf` command.
 - eldoc: an image with no description, caption or source is left out of Markdown.
+- elpdf: reading order by recursive XY-cut, so titles crossing the columns no longer
+  hide them; tables are found inside each region and must line up in columns, so
+  justified text is no longer read as a table; small-type lines at page edges are
+  removed while footnotes stay; line-end hyphens and picture-font bullets are read.
+- Benchmarks: elpdf scores 55.7 on the four text-layer categories of olmOCR-bench
+  (PyMuPDF 36.0, pypdf 35.4, pdfplumber 15.0).
 - Benchmarks (`bench/`): F1 0.965 on the Article Extraction Benchmark and 0.902 on the
   trafilatura evaluation set, at about 1.3 ms per page.

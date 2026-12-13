@@ -13,8 +13,6 @@ use crate::page::{Glyph, GlyphStyle, Page};
 const SPLIT_GAP: f32 = 0.9;
 /// A gap wider than this many font sizes is a space between words.
 const WORD_GAP: f32 = 0.18;
-/// A span at least this share of the text width is full-width.
-const WIDE: f32 = 0.55;
 /// Narrowest gutter between columns, in points.
 const MIN_GUTTER: f32 = 9.0;
 /// Table cells hold at most this many characters on average.
@@ -42,10 +40,6 @@ impl Span {
 
     pub fn chars(&self) -> usize {
         self.pieces.iter().map(|(t, _)| t.chars().count()).sum()
-    }
-
-    pub fn width(&self) -> f32 {
-        self.x1 - self.x0
     }
 
     fn from_glyphs(glyphs: &[Glyph]) -> Option<Span> {
@@ -91,6 +85,22 @@ impl Span {
             size: common_size(visible.iter().map(|g| g.size)),
             bold,
         })
+    }
+
+    /// Joins the next piece of the same line.
+    fn join(&mut self, next: Span) {
+        let (a, b) = (self.chars(), next.chars());
+        if let Some((text, _)) = self.pieces.last_mut() {
+            text.push(' ');
+        }
+        if b > a {
+            self.size = next.size;
+        }
+        self.bold = self.bold && next.bold;
+        self.x1 = self.x1.max(next.x1);
+        self.top = self.top.min(next.top);
+        self.bottom = self.bottom.max(next.bottom);
+        self.pieces.extend(next.pieces);
     }
 
     /// Joins a list marker span with the text span after it.
@@ -269,56 +279,18 @@ pub(crate) fn blocks(rows: Vec<Vec<Span>>) -> (Vec<Raw>, bool) {
     let right = rows.iter().flatten().map(|s| s.x1).fold(f32::MIN, f32::max);
     let text_width = (right - left).max(1.0);
 
-    // Find tables first, so their columns are not read as page columns.
-    let tabular: Vec<bool> = rows.iter().map(|r| is_tabular(r)).collect();
-    let mut elements: Vec<Element> = Vec::new();
-    let mut i = 0;
-    while i < rows.len() {
-        if tabular[i] {
-            let mut j = i + 1;
-            while j < rows.len() && tabular[j] && close(&rows[j - 1], &rows[j]) {
-                j += 1;
-            }
-            if j - i >= 2 {
-                elements.push(Element::Table(rows[i..j].to_vec()));
-                i = j;
-                continue;
-            }
-        }
-        for span in &rows[i] {
-            elements.push(Element::Span(span.clone()));
-        }
-        i += 1;
-    }
-
-    // Cut into bands at full-width spans and tables. Full-width lines and
-    // bands without columns share one key, so a paragraph whose last line is
-    // short is still read as one paragraph.
+    // Reading order by recursive XY-cut: split at clear column gutters
+    // first, then at the widest horizontal gaps. Tables are found in the
+    // regions left at the end, so a table's columns are not read as page
+    // columns and justified text is not read as a table.
+    let spans: Vec<Span> = rows.into_iter().flatten().collect();
     let mut out = Vec::new();
     let mut complex = false;
-    let mut band: Vec<Span> = Vec::new();
-    let mut keys = Keys::default();
-    for element in elements {
-        match element {
-            Element::Table(rows) => {
-                complex |= flush(&mut band, &mut keys, &mut out);
-                out.push(Ordered::Table(rows));
-            }
-            Element::Span(span) if span.width() >= WIDE * text_width => {
-                complex |= flush(&mut band, &mut keys, &mut out);
-                out.push(Ordered::Line(span, (keys.flow, 0)));
-            }
-            Element::Span(span) => band.push(span),
-        }
-    }
-    complex |= flush(&mut band, &mut keys, &mut out);
+    let mut keys = 0;
+    xy_cut(spans, (0, 0), &mut keys, &mut out, &mut complex);
+    let _ = text_width;
 
     (group(out, right), complex)
-}
-
-enum Element {
-    Span(Span),
-    Table(Vec<Vec<Span>>),
 }
 
 /// Text in reading order. Lines carry a (band, column) key: a change of key
@@ -346,79 +318,235 @@ fn close(a: &[Span], b: &[Span]) -> bool {
     b_top - a_bottom <= 2.5 * height
 }
 
-/// Keys that tell paragraphs in different columns apart.
-#[derive(Default)]
-struct Keys {
-    /// Key of the current single-column text.
-    flow: usize,
-    next: usize,
-}
-
-impl Keys {
-    fn fresh(&mut self) -> usize {
-        self.next += 1;
-        self.next
-    }
-}
-
-/// Orders the spans of one band, column by column. Returns true when the
-/// band has more columns than elpdf reads reliably.
-fn flush(band: &mut Vec<Span>, keys: &mut Keys, out: &mut Vec<Ordered>) -> bool {
-    if band.is_empty() {
-        return false;
-    }
-    let spans = std::mem::take(band);
-    let gutters = gutters(&spans);
-    let id = if gutters.is_empty() {
-        keys.flow
-    } else {
-        let id = keys.fresh();
-        keys.flow = keys.fresh();
-        id
-    };
-    let column = |s: &Span| gutters.iter().filter(|g| **g < (s.x0 + s.x1) / 2.0).count();
-    let mut keyed: Vec<(usize, Span)> = spans.into_iter().map(|s| (column(&s), s)).collect();
-    keyed.sort_by(|a, b| {
-        a.0.cmp(&b.0)
-            .then(a.1.top.total_cmp(&b.1.top))
-            .then(a.1.x0.total_cmp(&b.1.x0))
-    });
-    for (col, span) in keyed {
-        out.push(Ordered::Line(span, (id, col)));
-    }
-    gutters.len() >= 3
-}
-
-/// The x positions of clear vertical gaps between columns of text.
-fn gutters(spans: &[Span]) -> Vec<f32> {
-    let left = spans.iter().map(|s| s.x0).fold(f32::MAX, f32::min);
-    let right = spans.iter().map(|s| s.x1).fold(f32::MIN, f32::max);
-    if right - left < 3.0 * MIN_GUTTER {
-        return Vec::new();
-    }
-    let mut covered: Vec<(f32, f32)> = spans.iter().map(|s| (s.x0, s.x1)).collect();
-    covered.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let mut gaps = Vec::new();
-    let mut reach = covered[0].1;
-    for (x0, x1) in covered.iter().skip(1) {
-        if *x0 - reach >= MIN_GUTTER {
-            gaps.push((reach + *x0) / 2.0);
+/// Orders a region: columns left to right when it has clear gutters, else
+/// strips top to bottom at its widest gaps. A region whose strips are single
+/// rows is read in flow: rows top to bottom, with tables found among them.
+/// Lines in one column share a key; each column of a split gets its own.
+fn xy_cut(
+    spans: Vec<Span>,
+    key: (usize, usize),
+    keys: &mut usize,
+    out: &mut Vec<Ordered>,
+    complex: &mut bool,
+) {
+    if spans.len() > 1 {
+        // A region made mostly of table rows is read whole, so the table
+        // keeps its header and its columns.
+        if is_table_region(&spans) {
+            flow(spans, key, out);
+            return;
         }
-        reach = reach.max(*x1);
+        if let Some(columns) = split_columns(&spans) {
+            *keys += 1;
+            let id = *keys;
+            *complex |= columns.len() >= 3;
+            for (i, part) in take_parts(spans, columns).into_iter().enumerate() {
+                xy_cut(part, (id, i), keys, out, complex);
+            }
+            return;
+        }
+        if let Some(strips) = split_strips(&spans)
+            && strips.iter().any(|s| row_count(&spans, s) > 1)
+        {
+            for part in take_parts(spans, strips) {
+                xy_cut(part, key, keys, out, complex);
+            }
+            return;
+        }
     }
-    // A real column has text on several rows on each side of the gutter.
-    let rows_on = |pred: &dyn Fn(&Span) -> bool| {
+    flow(spans, key, out);
+}
+
+/// Rows of a region, top to bottom, each sorted left to right.
+fn rows_of<'a>(spans: impl IntoIterator<Item = &'a Span>) -> Vec<Vec<Span>> {
+    let mut spans: Vec<&Span> = spans.into_iter().collect();
+    spans.sort_by(|a, b| a.top.total_cmp(&b.top).then(a.x0.total_cmp(&b.x0)));
+    let mut rows: Vec<Vec<Span>> = Vec::new();
+    for span in spans {
+        match rows.last_mut() {
+            Some(row) if same_row(&row[0], span) => row.push(span.clone()),
+            _ => rows.push(vec![span.clone()]),
+        }
+    }
+    for row in &mut rows {
+        row.sort_by(|a, b| a.x0.total_cmp(&b.x0));
+    }
+    rows
+}
+
+fn is_table_region(spans: &[Span]) -> bool {
+    let rows = rows_of(spans);
+    let tabular = rows.iter().filter(|r| is_tabular(r)).count();
+    rows.len() >= 3 && tabular * 10 >= rows.len() * 7 && table_columns(&rows).is_some()
+}
+
+fn take_parts(spans: Vec<Span>, parts: Vec<Vec<usize>>) -> Vec<Vec<Span>> {
+    let mut spans: Vec<Option<Span>> = spans.into_iter().map(Some).collect();
+    parts
+        .into_iter()
+        .map(|members| {
+            members
+                .into_iter()
+                .filter_map(|m| spans[m].take())
+                .collect()
+        })
+        .collect()
+}
+
+fn row_count(spans: &[Span], members: &[usize]) -> usize {
+    let mut tops: Vec<&Span> = members.iter().map(|m| &spans[*m]).collect();
+    tops.sort_by(|a, b| a.top.total_cmp(&b.top));
+    let mut rows = 0;
+    let mut last: Option<&Span> = None;
+    for s in tops {
+        if !last.is_some_and(|l| same_row(l, s)) {
+            rows += 1;
+            last = Some(s);
+        }
+    }
+    rows
+}
+
+/// Reads a region row by row: runs of rows that line up like a table become
+/// a table, and the pieces of other rows are joined into lines.
+fn flow(spans: Vec<Span>, key: (usize, usize), out: &mut Vec<Ordered>) {
+    let mut rows = rows_of(&spans);
+
+    let tabular: Vec<bool> = rows.iter().map(|r| is_tabular(r)).collect();
+    let mut i = 0;
+    while i < rows.len() {
+        if tabular[i] {
+            let mut j = i + 1;
+            while j < rows.len() && tabular[j] && close(&rows[j - 1], &rows[j]) {
+                j += 1;
+            }
+            if j - i >= 2 && table_columns(&rows[i..j]).is_some() {
+                out.push(Ordered::Table(rows[i..j].to_vec()));
+                i = j;
+                continue;
+            }
+        }
+        let mut pieces = std::mem::take(&mut rows[i]).into_iter();
+        if let Some(mut line) = pieces.next() {
+            for piece in pieces {
+                // A bullet or number in the middle of a row starts a new line.
+                if marker(&piece.text()).is_some_and(|m| !m.rest.is_empty())
+                    && piece.x0 > line.x1 + 2.0 * piece.size
+                {
+                    out.push(Ordered::Line(std::mem::replace(&mut line, piece), key));
+                } else {
+                    line.join(piece);
+                }
+            }
+            out.push(Ordered::Line(line, key));
+        }
+        i += 1;
+    }
+}
+
+/// True when two spans sit on the same line.
+fn same_row(a: &Span, b: &Span) -> bool {
+    let overlap = a.bottom.min(b.bottom) - a.top.max(b.top);
+    overlap >= 0.5 * (a.bottom - a.top).min(b.bottom - b.top)
+}
+
+/// Splits at vertical gutters that run the full height of the region, with
+/// lines of text, not just short cells, on each side. Returns span indexes
+/// per column.
+fn split_columns(spans: &[Span]) -> Option<Vec<Vec<usize>>> {
+    let mut order: Vec<usize> = (0..spans.len()).collect();
+    order.sort_by(|a, b| spans[*a].x0.total_cmp(&spans[*b].x0));
+
+    let mut cuts = Vec::new();
+    let mut reach = spans[order[0]].x1;
+    for &i in &order[1..] {
+        if spans[i].x0 - reach >= MIN_GUTTER {
+            cuts.push((reach + spans[i].x0) / 2.0);
+        }
+        reach = reach.max(spans[i].x1);
+    }
+    let rows = |pred: &dyn Fn(&Span) -> bool, long: bool| {
         let mut tops: Vec<i32> = spans
             .iter()
-            .filter(|s| pred(s))
+            .filter(|s| pred(s) && (!long || s.chars() >= 12))
             .map(|s| s.top.round() as i32)
             .collect();
+        tops.sort_unstable();
         tops.dedup();
         tops.len()
     };
-    gaps.into_iter()
-        .filter(|g| rows_on(&|s: &Span| s.x1 <= *g) >= 3 && rows_on(&|s: &Span| s.x0 >= *g) >= 3)
-        .collect()
+    // Keep gutters with real columns of text on both sides.
+    let mut kept: Vec<f32> = Vec::new();
+    for (k, cut) in cuts.iter().enumerate() {
+        let before = kept.last().copied().unwrap_or(f32::MIN);
+        let after = cuts.get(k + 1).copied().unwrap_or(f32::MAX);
+        let left = |s: &Span| s.x1 <= *cut && s.x0 >= before;
+        let right = |s: &Span| s.x0 >= *cut && s.x1 <= after;
+        if rows(&left, false) >= 3
+            && rows(&right, false) >= 3
+            && rows(&left, true) >= 2
+            && rows(&right, true) >= 2
+            && !table_across(spans, *cut)
+        {
+            kept.push(*cut);
+        }
+    }
+    if kept.is_empty() {
+        return None;
+    }
+    let mut columns = vec![Vec::new(); kept.len() + 1];
+    for (i, s) in spans.iter().enumerate() {
+        columns[kept.iter().filter(|c| **c < s.x0).count()].push(i);
+    }
+    Some(columns)
+}
+
+/// True when most rows with text on both sides of a gutter look like table
+/// rows: then the gap is between table columns, not page columns.
+fn table_across(spans: &[Span], cut: f32) -> bool {
+    let rows = rows_of(spans);
+    let across: Vec<&Vec<Span>> = rows
+        .iter()
+        .filter(|r| r.iter().any(|s| s.x1 <= cut) && r.iter().any(|s| s.x0 >= cut))
+        .collect();
+    let tabular = across.iter().filter(|r| is_tabular(r)).count();
+    across.len() >= 3 && tabular * 2 >= across.len()
+}
+
+/// Splits at the widest horizontal gaps that run the full width of the
+/// region. Cutting only at the widest gaps keeps rows of side-by-side columns
+/// together until their gutter can be found.
+fn split_strips(spans: &[Span]) -> Option<Vec<Vec<usize>>> {
+    let mut order: Vec<usize> = (0..spans.len()).collect();
+    order.sort_by(|a, b| spans[*a].top.total_cmp(&spans[*b].top));
+
+    // Line boxes often touch, so a small overlap still counts as a gap.
+    let mut gaps: Vec<(usize, f32)> = Vec::new();
+    let mut reach = spans[order[0]].bottom;
+    for (k, &i) in order.iter().enumerate().skip(1) {
+        let height = spans[i].bottom - spans[i].top;
+        let gap = spans[i].top - reach;
+        if gap >= -0.15 * height {
+            gaps.push((k, gap));
+        }
+        reach = reach.max(spans[i].bottom);
+    }
+    let widest = gaps.iter().map(|g| g.1).fold(f32::MIN, f32::max);
+    let cuts: Vec<usize> = gaps
+        .iter()
+        .filter(|g| g.1 >= widest - 1.0)
+        .map(|g| g.0)
+        .collect();
+    if cuts.is_empty() {
+        return None;
+    }
+    let mut strips = Vec::new();
+    let mut start = 0;
+    for cut in cuts.into_iter().chain([order.len()]) {
+        strips.push(order[start..cut].to_vec());
+        start = cut;
+    }
+    Some(strips)
 }
 
 /// Groups ordered lines into paragraphs and list items.
@@ -589,30 +717,77 @@ pub(crate) fn strip_marker(mut span: Span) -> Span {
     span
 }
 
-/// Builds a table from aligned rows.
-fn table(rows: Vec<Vec<Span>>) -> Raw {
-    // Column anchors: left edges that line up across rows.
-    let mut anchors: Vec<f32> = Vec::new();
-    for span in rows.iter().flatten() {
-        if !anchors
-            .iter()
-            .any(|a| (a - span.x0).abs() <= 0.8 * span.size)
-        {
-            anchors.push(span.x0);
+/// The columns of a table, as x ranges, or `None` when the rows do not
+/// line up like a table. Columns are where the pieces of the fullest rows
+/// overlap; each of those rows must have at most one piece per column. In
+/// justified text the pieces of different rows overlap at random, so they
+/// merge into few wide columns holding several pieces of one row.
+fn table_columns(rows: &[Vec<Span>]) -> Option<Vec<(f32, f32)>> {
+    let most = rows.iter().map(Vec::len).max()?;
+    let full: Vec<&Vec<Span>> = rows
+        .iter()
+        .filter(|r| r.len() * 4 >= most * 3 && r.len() >= 2)
+        .collect();
+    let mut ranges: Vec<(f32, f32)> = full
+        .iter()
+        .flat_map(|r| r.iter().map(|s| (s.x0, s.x1)))
+        .collect();
+    ranges.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut columns: Vec<(f32, f32)> = Vec::new();
+    for (x0, x1) in ranges {
+        match columns.last_mut() {
+            Some(last) if x0 < last.1 => last.1 = last.1.max(x1),
+            _ => columns.push((x0, x1)),
         }
     }
-    anchors.sort_by(f32::total_cmp);
-    let column = |x: f32| anchors.iter().rposition(|a| *a <= x + 2.0).unwrap_or(0);
+    if columns.len() < 2 {
+        return None;
+    }
+    let crowded = full
+        .iter()
+        .filter(|r| {
+            columns
+                .iter()
+                .any(|c| r.iter().filter(|s| s.x0 < c.1 && s.x1 > c.0).count() > 1)
+        })
+        .count();
+    (crowded * 5 <= full.len()).then_some(columns)
+}
 
-    let width = anchors.len();
+/// Builds a table from aligned rows.
+fn table(rows: Vec<Vec<Span>>) -> Raw {
+    let columns = table_columns(&rows).unwrap_or_else(|| {
+        let mut c: Vec<(f32, f32)> = rows.iter().flatten().map(|s| (s.x0, s.x1)).collect();
+        c.sort_by(|a, b| a.0.total_cmp(&b.0));
+        c
+    });
+    // The first and last column a piece overlaps, or the nearest one.
+    let reach = |s: &Span| {
+        let hit: Vec<usize> = (0..columns.len())
+            .filter(|&i| s.x0 < columns[i].1 && s.x1 > columns[i].0)
+            .collect();
+        match (hit.first(), hit.last()) {
+            (Some(a), Some(b)) => (*a, *b),
+            _ => {
+                let mid = (s.x0 + s.x1) / 2.0;
+                let near = (0..columns.len())
+                    .min_by(|a, b| {
+                        let d = |i: usize| ((columns[i].0 + columns[i].1) / 2.0 - mid).abs();
+                        d(*a).total_cmp(&d(*b))
+                    })
+                    .unwrap_or(0);
+                (near, near)
+            }
+        }
+    };
+    let width = columns.len();
     let mut irregular = false;
     let mut out: Vec<Vec<(String, u32)>> = Vec::new();
     for row in rows {
         let mut cells: Vec<String> = vec![String::new(); width];
         let mut spans: Vec<(usize, u32)> = Vec::new();
         for span in &row {
-            let start = column(span.x0);
-            let end = column(span.x1 - 1.0).max(start);
+            let (start, end) = reach(span);
             if !cells[start].is_empty() {
                 cells[start].push(' ');
             }

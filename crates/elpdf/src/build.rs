@@ -19,7 +19,8 @@ const SCANNED_CHARS: usize = 20;
 pub(crate) fn document(info: Info, pages: Vec<Page>, options: &Options) -> Document {
     let mut page_rows: Vec<Vec<Vec<Span>>> = pages.iter().map(layout::rows).collect();
     if !options.headers_footers {
-        remove_running_lines(&pages, &mut page_rows);
+        let body = body_size(&page_rows);
+        remove_running_lines(&pages, &mut page_rows, body);
     }
     let body = body_size(&page_rows);
 
@@ -410,7 +411,7 @@ fn heading_levels(pieces: &[Piece]) -> impl Fn(i32) -> u8 + use<> {
 }
 
 /// Removes page numbers and lines repeated at the top or bottom of pages.
-fn remove_running_lines(pages: &[Page], rows: &mut [Vec<Vec<Span>>]) {
+fn remove_running_lines(pages: &[Page], rows: &mut [Vec<Vec<Span>>], body: f32) {
     let key = |row: &[Span]| -> String {
         row.iter()
             .map(Span::text)
@@ -453,7 +454,8 @@ fn remove_running_lines(pages: &[Page], rows: &mut [Vec<Vec<Span>>]) {
         let mut edge = edge.into_iter();
         rows.retain(|r| {
             let at_edge = edge.next().unwrap_or(false);
-            !(at_edge && (repeated(&key(r)) || is_page_number(r)))
+            !(at_edge
+                && (repeated(&key(r)) || is_page_number(r) || (small(r, body) && !footnote(r))))
         });
     }
 }
@@ -493,6 +495,26 @@ fn edge_rows(page: &Page, rows: &[Vec<Span>]) -> Vec<bool> {
         }
     }
     out
+}
+
+/// Text set smaller than the body, as running headers and footers usually are.
+fn small(row: &[Span], body: f32) -> bool {
+    let size = layout::common_size(
+        row.iter()
+            .flat_map(|s| std::iter::repeat_n(s.size, s.chars())),
+    );
+    size > 0.0 && size <= body * 0.92
+}
+
+/// A footnote line: a number or mark, then a sentence. Footnotes are
+/// content, so small type alone does not remove them.
+fn footnote(row: &[Span]) -> bool {
+    let text: String = row.iter().map(Span::text).collect::<Vec<_>>().join(" ");
+    let text = text.trim();
+    let rest =
+        text.trim_start_matches(|c: char| c.is_ascii_digit() || "*†‡§¹²³⁴⁵⁶⁷⁸⁹⁰".contains(c));
+    let mark = text.chars().count() - rest.chars().count();
+    (1..=3).contains(&mark) && rest.trim_start().chars().count() >= 40
 }
 
 /// "12", "- 12 -", "Page 3 of 10", "iv".
@@ -642,6 +664,31 @@ mod tests {
             doc,
             "The study looked at a longstanding question about water and the health of rivers.\n"
         );
+    }
+
+    #[test]
+    fn small_edge_lines_go_but_footnotes_stay() {
+        let mut lines = vec![plain(72.0, 30.0, 8.0, "Journal of Rivers, Volume 7, 2022")];
+        for i in 0..20 {
+            lines.push(plain(
+                72.0,
+                100.0 + i as f32 * 14.0,
+                10.0,
+                &format!("Body line {i} of the article goes on."),
+            ));
+        }
+        lines.push(plain(
+            72.0,
+            735.0,
+            8.0,
+            "1 Samples were taken at dawn, before the sun warmed the water.",
+        ));
+        lines.push(plain(72.0, 760.0, 8.0, "Licensed under CC BY 4.0"));
+        let doc = md(vec![page(1, lines)]);
+        assert!(!doc.contains("Journal of Rivers"), "{doc}");
+        assert!(!doc.contains("Licensed"), "{doc}");
+        assert!(doc.contains("1 Samples were taken at dawn"), "{doc}");
+        assert!(doc.contains("Body line 0"), "{doc}");
     }
 
     #[test]

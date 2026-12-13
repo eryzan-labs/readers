@@ -123,3 +123,40 @@ elpdf is timed through its command, so its times include starting the program an
 loading PDFium. The Python libraries return plain text only; elpdf also builds headings,
 lists and tables. PyMuPDF is licensed under the AGPL or a commercial licence; elpdf and
 PDFium are under permissive licences.
+
+## olmOCR-bench
+
+```bash
+bench/.venv/bin/pip install pypdf pdfplumber pymupdf rapidfuzz fuzzysearch beautifulsoup4 tqdm
+ELPDF_PDFIUM=/path/to/libpdfium.dylib bench/.venv/bin/python bench/olmocr_eval.py
+```
+
+[olmOCR-bench](https://huggingface.co/datasets/allenai/olmOCR-bench) (ODC-BY) holds real
+PDF pages with pass/fail checks written by people. The script downloads the four
+categories that have a text layer (747 PDFs, about 190 MB), runs each reader, and scores
+the output with the benchmark's own `tests.py` from
+[allenai/olmocr](https://github.com/allenai/olmocr) (Apache-2.0), fetched at a fixed
+commit. Each category scores the share of its checks that pass.
+
+| Category | Tests | elpdf | PyMuPDF 2.2 | pypdf 7.3.1 | pdfplumber 0.11.11 |
+|---|---|---|---|---|---|
+| headers_footers | 760 | 62.2 | 39.3 | 39.6 | 42.2 |
+| multi_column | 884 | 60.2 | 55.4 | 54.6 | 10.0 |
+| long_tiny_text | 442 | 60.6 | 49.1 | 47.3 | 7.7 |
+| tables | 1022 | 39.7 | 0.1 | 0.1 | 0.1 |
+| **Average** | | **55.7** | **36.0** | **35.4** | **15.0** |
+
+elpdf was tuned on the even-numbered PDFs only (`--half even`): 44.4 before, 59.0 after.
+The odd half was held back and checked at the end: 38.8 before, 51.8 after.
+
+Notes:
+
+- The Python libraries return plain text, so they cannot pass table checks, which look
+  for Markdown or HTML tables. They are included to show where plain text stands.
+- 81 of the pages have no text layer; no reader here can pass their checks.
+- The header and footer checks only test that text is absent, so the other categories
+  guard against removing too much.
+- elpdf writes `*` and `_` in text as `\*` and `\_`, as Markdown requires; the scorer
+  compares raw characters, so a few checks fail on that alone.
+- The scans and LaTeX maths categories are left out: elpdf does no OCR and writes
+  formulas as plain text.

@@ -147,6 +147,11 @@ fn read_page(page: &PdfPage, number: u32) -> Result<Page, PdfiumError> {
     let text = page.text()?;
     for ch in text.chars().iter() {
         let Some(c) = ch.unicode_char() else { continue };
+        // PDFium marks a hyphen at a line end with U+0002.
+        let c = match c {
+            '\u{2}' | '\u{ad}' => '-',
+            c => c,
+        };
         if c.is_control() || c == '\u{fffe}' || c == '\u{feff}' {
             continue;
         }
@@ -174,6 +179,16 @@ fn read_page(page: &PdfPage, number: u32) -> Result<Page, PdfiumError> {
             || rect.top().value > height + 2.0
             || rect.top().value - rect.bottom().value > 3.0 * size.max(1.0);
         let name = ch.font_name();
+        // Picture fonts draw bullets with letters ("l", "u", "n").
+        let c = if c.is_ascii_graphic()
+            && ["Wingdings", "Webdings", "Dingbats", "ZapfDingbats"]
+                .iter()
+                .any(|f| name.contains(f))
+        {
+            '•'
+        } else {
+            c
+        };
         let has = |words: &[&str]| words.iter().any(|w| name.contains(w));
         let weight = match ch.font_weight() {
             Some(PdfFontWeight::Weight600)
