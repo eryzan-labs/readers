@@ -16,6 +16,18 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+      - name: Get PDFium for the elpdf tests
+        shell: bash
+        run: |
+          case "${{ runner.os }}" in
+            Linux)   asset=pdfium-linux-x64.tgz;   lib=lib/libpdfium.so ;;
+            macOS)   asset=pdfium-mac-arm64.tgz;   lib=lib/libpdfium.dylib ;;
+            Windows) asset=pdfium-win-x64.tgz;     lib=bin/pdfium.dll ;;
+          esac
+          mkdir -p "$RUNNER_TEMP/pdfium"
+          curl -sSL "https://github.com/bblanchon/pdfium-binaries/releases/download/chromium/8206/$asset" \
+            | tar -xz -C "$RUNNER_TEMP/pdfium"
+          echo "ELPDF_PDFIUM=$RUNNER_TEMP/pdfium/$lib" >> "$GITHUB_ENV"
       - run: cargo fmt --all --check
       - run: cargo clippy --all-targets --all-features -- -D warnings
       - run: cargo test --all

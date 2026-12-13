@@ -8,7 +8,7 @@ into clean, structured text for AI, search and data tools.
 | [`eldoc`](crates/eldoc) | Shared document format: headings, paragraphs, lists, tables, sources | Ready for review |
 | [`elweb`](crates/elweb) | Clean main text from web pages, as a library and a command | Ready for review |
 | [`eloffice`](crates/eloffice) | Word, Excel and PowerPoint files, as a library and a command | Ready for review |
-| `elpdf` | Normal PDFs, with hard pages flagged | Planned |
+| [`elpdf`](crates/elpdf) | PDFs in reading order, with hard pages flagged, as a library and a command | Ready for review |
 
 ## Build from source
 

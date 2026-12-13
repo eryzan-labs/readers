@@ -1,0 +1,128 @@
+//! Builds small PDFs in memory for the tests.
+//!
+//! Tests that read PDFs need the PDFium library. They run when the
+//! `ELPDF_PDFIUM` environment variable names it, and are skipped otherwise.
+
+#![allow(dead_code)]
+
+/// Text placed on a page: x and y from the bottom left, in points.
+pub struct Text<'a> {
+    pub x: f32,
+    pub y: f32,
+    pub size: f32,
+    pub bold: bool,
+    pub text: &'a str,
+}
+
+pub fn t(x: f32, y: f32, size: f32, text: &str) -> Text<'_> {
+    Text {
+        x,
+        y,
+        size,
+        bold: false,
+        text,
+    }
+}
+
+pub fn b(x: f32, y: f32, size: f32, text: &str) -> Text<'_> {
+    Text {
+        x,
+        y,
+        size,
+        bold: true,
+        text,
+    }
+}
+
+/// True when the PDFium library is available to the tests.
+pub fn pdfium() -> bool {
+    let found = std::env::var_os("ELPDF_PDFIUM").is_some();
+    if !found {
+        eprintln!("skipped: set ELPDF_PDFIUM to the PDFium library to run this test");
+    }
+    found
+}
+
+fn escape(text: &str) -> String {
+    text.replace('\\', "\\\\")
+        .replace('(', "\\(")
+        .replace(')', "\\)")
+        // WinAnsi codes, written as octal escapes.
+        .replace('•', "\\225")
+        .replace('–', "\\226")
+}
+
+/// A PDF with one US Letter page per entry, and an optional title.
+pub fn pdf(pages: &[Vec<Text>], title: Option<&str>) -> Vec<u8> {
+    let mut objects: Vec<String> = Vec::new();
+    // 1 catalog, 2 pages, 3 regular font, 4 bold font, 5 info, then a page
+    // and its content for each page.
+    let kids: Vec<String> = (0..pages.len())
+        .map(|i| format!("{} 0 R", 6 + i * 2))
+        .collect();
+    objects.push("<< /Type /Catalog /Pages 2 0 R >>".into());
+    objects.push(format!(
+        "<< /Type /Pages /Kids [{}] /Count {} >>",
+        kids.join(" "),
+        pages.len()
+    ));
+    objects.push(
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>".into(),
+    );
+    objects.push(
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>"
+            .into(),
+    );
+    objects.push(match title {
+        Some(t) => format!(
+            "<< /Title ({}) /Author (Asha Rao) /CreationDate (D:20260305120000Z) >>",
+            escape(t)
+        ),
+        None => "<< >>".into(),
+    });
+    for (i, page) in pages.iter().enumerate() {
+        let content: String = page
+            .iter()
+            .map(|t| {
+                format!(
+                    "BT /{} {} Tf {} {} Td ({}) Tj ET\n",
+                    if t.bold { "F2" } else { "F1" },
+                    t.size,
+                    t.x,
+                    t.y,
+                    escape(t.text)
+                )
+            })
+            .collect();
+        objects.push(format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
+             /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents {} 0 R >>",
+            7 + i * 2
+        ));
+        objects.push(format!(
+            "<< /Length {} >>\nstream\n{}endstream",
+            content.len(),
+            content
+        ));
+    }
+
+    let mut out = b"%PDF-1.4\n".to_vec();
+    let mut offsets = Vec::new();
+    for (i, object) in objects.iter().enumerate() {
+        offsets.push(out.len());
+        out.extend(format!("{} 0 obj\n{}\nendobj\n", i + 1, object).bytes());
+    }
+    let xref = out.len();
+    out.extend(format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).bytes());
+    for offset in offsets {
+        out.extend(format!("{offset:010} 00000 n \n").bytes());
+    }
+    out.extend(
+        format!(
+            "trailer\n<< /Size {} /Root 1 0 R /Info 5 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+            objects.len() + 1
+        )
+        .bytes(),
+    );
+    out
+}

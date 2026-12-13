@@ -50,6 +50,13 @@ pub(crate) fn block_md(block: &Block) -> String {
             })
             .collect::<Vec<_>>()
             .join("\n"),
+        // An image with nothing to show (such as the placeholder for a
+        // scanned page) is left out.
+        BlockKind::Image {
+            alt,
+            src: None,
+            caption: None,
+        } if alt.trim().is_empty() => String::new(),
         BlockKind::Image { alt, src, caption } => {
             let image = format!("![{}]({})", escape_text(alt), src.as_deref().unwrap_or(""));
             match caption.as_deref().map(str::trim).filter(|c| !c.is_empty()) {

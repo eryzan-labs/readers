@@ -96,3 +96,30 @@ eloffice and the Python libraries reading the text of a 400-section document, a
 
 eloffice is timed through its command, so its times include starting the program. The
 Python libraries return plain text only; eloffice also builds headings, lists and tables.
+
+## PDF files
+
+```bash
+bench/.venv/bin/pip install python-docx pillow pypdf pdfplumber pymupdf
+ELPDF_PDFIUM=/path/to/libpdfium.dylib bench/.venv/bin/python bench/pdf_eval.py
+```
+
+Writes sample documents with python-docx and turns them into PDFs with LibreOffice: a
+report with headings, nested lists, a table, a running header and page numbers; a page
+with two columns; and a scanned page. Checks that elpdf's Markdown holds each in the
+right form (21 checks, all pass), then compares elpdf with the Python libraries on the
+checks that apply to plain text, and times each reading a 56-page report.
+
+| | elpdf | pypdf 7.3.1 | pdfplumber 0.11.11 | PyMuPDF 2.2 |
+|---|---|---|---|---|
+| Columns in reading order | yes | yes | yes | yes |
+| Running headers removed | yes | no | no | no |
+| Page numbers removed | yes | no | no | no |
+| Ligatures whole | yes | yes | yes | yes |
+| Table row together | yes | yes | yes | yes |
+| 56 pages | 108 ms | 569 ms | 1,571 ms | 117 ms |
+
+elpdf is timed through its command, so its times include starting the program and
+loading PDFium. The Python libraries return plain text only; elpdf also builds headings,
+lists and tables. PyMuPDF is licensed under the AGPL or a commercial licence; elpdf and
+PDFium are under permissive licences.

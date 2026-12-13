@@ -143,3 +143,19 @@ fn image_caption_in_markdown_but_not_in_text() {
     );
     assert_eq!(doc.to_text(), "Before.\n");
 }
+
+#[test]
+fn empty_image_placeholder_is_left_out_of_markdown() {
+    let doc = Document::new()
+        .with(Block::paragraph("Before."))
+        .with(
+            Block::new(BlockKind::Image {
+                alt: String::new(),
+                src: None,
+                caption: None,
+            })
+            .flagged(Flag::Scanned),
+        )
+        .with(Block::paragraph("After."));
+    assert_eq!(doc.to_markdown(), "Before.\n\nAfter.\n");
+}

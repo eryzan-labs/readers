@@ -1,0 +1,16 @@
+[package]
+name = "elpdf"
+description = "Read PDF files into clean, structured text: headings, paragraphs, lists and tables in reading order, with page numbers and flags for pages that are hard to read."
+readme = "README.md"
+keywords = ["pdf", "text-extraction", "markdown", "pdfium", "layout"]
+categories = ["text-processing", "parser-implementations", "command-line-utilities"]
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+eldoc = { version = "0.1.0", path = "../eldoc" }
+pdfium-render = { version = "0.9.7", default-features = false, features = ["pdfium_latest", "thread_safe"] }

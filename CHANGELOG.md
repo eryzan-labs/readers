@@ -30,5 +30,10 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - eloffice: reads Word, Excel and PowerPoint files into eldoc documents, with headings,
   nested lists, tables with merged cells, links, footnotes, speaker notes, and slide or
   sheet origins; `eloffice` command.
+- elpdf: reads PDFs through PDFium into eldoc documents, in reading order across columns
+  and pages, with headings by font size, nested lists, tables from aligned text, page
+  origins, and `scanned`, `complex_layout` and `broken_table` flags; running headers and
+  page numbers are removed; `elpdf` command.
+- eldoc: an image with no description, caption or source is left out of Markdown.
 - Benchmarks (`bench/`): F1 0.965 on the Article Extraction Benchmark and 0.902 on the
   trafilatura evaluation set, at about 1.3 ms per page.
