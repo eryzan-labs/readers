@@ -1,5 +1,7 @@
 # Eryzan readers
 
+[![CI](https://github.com/eryzan-labs/readers/actions/workflows/ci.yml/badge.svg)](https://github.com/eryzan-labs/readers/actions/workflows/ci.yml)
+
 Fast, dependable document readers in Rust. They turn web pages, Office files and PDFs
 into clean, structured text for AI, search and data tools.
 
