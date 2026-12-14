@@ -1,8 +1,8 @@
 # eldoc
 
-A shared document format for AI, search and data tools. Part of [Eryzan readers](https://github.com/eryzan-labs/readers).
+A shared document format for AI, search and data tools. Part of [Eryzan Labs readers](https://github.com/eryzan-labs/readers).
 
-Every Eryzan reader (web pages, Office files, PDFs) produces an `eldoc::Document`, so any tool
+Every Eryzan Labs reader (web pages, Office files, PDFs) produces an `eldoc::Document`, so any tool
 can use any reader and get the same structure: headings, paragraphs, lists, tables, code,
 quotes and images, with where each block came from and warnings for content that could not be
 read with confidence.

@@ -1,6 +1,6 @@
 //! # eldoc
 //!
-//! A shared document format for AI, search and data tools. Every Eryzan
+//! A shared document format for AI, search and data tools. Every Eryzan Labs
 //! reader (web, Office, PDF) turns its input into an [`eldoc::Document`](Document),
 //! so any tool can use any reader.
 //!

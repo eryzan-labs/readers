@@ -1,7 +1,7 @@
 # elpdf
 
 Read PDF files into clean, structured text. Part of
-[Eryzan readers](https://github.com/eryzan-labs/readers).
+[Eryzan Labs readers](https://github.com/eryzan-labs/readers).
 
 A PDF stores characters at positions on a page, not paragraphs or tables. elpdf rebuilds
 the structure from the layout and returns an [`eldoc`](../eldoc) document: headings,

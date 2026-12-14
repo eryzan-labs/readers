@@ -1,4 +1,4 @@
-# Eryzan readers
+# Eryzan Labs readers
 
 [![CI](https://github.com/eryzan-labs/readers/actions/workflows/ci.yml/badge.svg)](https://github.com/eryzan-labs/readers/actions/workflows/ci.yml)
 

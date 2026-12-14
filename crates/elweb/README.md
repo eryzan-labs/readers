@@ -1,6 +1,6 @@
 # elweb
 
-Clean main text from web pages. Part of [Eryzan readers](https://github.com/eryzan-labs/readers).
+Clean main text from web pages. Part of [Eryzan Labs readers](https://github.com/eryzan-labs/readers).
 
 elweb finds the main content of an HTML page and drops everything else: navigation,
 headers and footers, sidebars, cookie banners, share buttons, comments, related links,

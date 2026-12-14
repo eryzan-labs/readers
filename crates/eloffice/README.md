@@ -1,7 +1,7 @@
 # eloffice
 
 Read Word, Excel and PowerPoint files into clean, structured text. Part of
-[Eryzan readers](https://github.com/eryzan-labs/readers).
+[Eryzan Labs readers](https://github.com/eryzan-labs/readers).
 
 eloffice reads `.docx`, `.xlsx` and `.pptx` files and returns an [`eldoc`](../eldoc)
 document: headings, paragraphs, nested lists, tables with merged cells, links, images,
