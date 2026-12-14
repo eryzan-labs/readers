@@ -35,12 +35,18 @@ fn block_text(block: &Block) -> String {
             })
             .collect::<Vec<_>>()
             .join("\n"),
+        // One tab-separated line per row; positions under merged cells
+        // stay empty so columns line up.
         BlockKind::Table(table) => table
-            .rows
+            .grid()
             .iter()
             .map(|row| {
                 row.iter()
-                    .map(|c| inlines_text(&c.content).replace(['\t', '\n'], " "))
+                    .map(|c| {
+                        c.map_or(String::new(), |c| {
+                            inlines_text(&c.content).replace(['\t', '\n'], " ")
+                        })
+                    })
                     .collect::<Vec<_>>()
                     .join("\t")
             })

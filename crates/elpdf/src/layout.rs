@@ -1,13 +1,16 @@
 //! Turns the characters of one page into blocks in reading order.
 //!
 //! 1. Characters on the same baseline form a row.
-//! 2. Large gaps split a row into spans (column text, table cells).
-//! 3. Runs of rows made of short, separate spans are tables.
-//! 4. The rest is cut into bands at full-width lines and tables; inside a
-//!    band, clear vertical gutters mark columns, read one after the other.
+//! 2. Large gaps and drawn vertical lines split a row into spans (column
+//!    text, table cells).
+//! 3. Text inside a grid of drawn lines is a table, read cell by cell.
+//! 4. The rest is cut recursively: at clear column gutters, then at the
+//!    widest horizontal gaps. Runs of rows made of short spans that line up
+//!    in columns are tables.
 //! 5. Lines become paragraphs and list items by spacing, indent and markers.
 
-use crate::page::{Glyph, GlyphStyle, Page};
+use crate::grid::Grid;
+use crate::page::{Glyph, GlyphStyle, Page, Rule};
 
 /// A gap wider than this many font sizes splits a row into spans.
 const SPLIT_GAP: f32 = 0.9;
@@ -160,6 +163,7 @@ pub(crate) fn rows(page: &Page) -> Vec<Vec<Span>> {
     lines.sort_by(|a, b| a.0.total_cmp(&b.0));
     let lines = attach_superscripts(lines);
 
+    let walls: Vec<&Rule> = page.rules.iter().filter(|r| !r.is_horizontal()).collect();
     let mut rows = Vec::new();
     for (_, _, mut members) in lines {
         members.sort_by(|a, b| a.x0.total_cmp(&b.x0));
@@ -170,28 +174,42 @@ pub(crate) fn rows(page: &Page) -> Vec<Vec<Span>> {
             b.c == a.c && (b.x0 - a.x0).abs() < 0.15 * a.size && b.index.abs_diff(a.index) > 1
         });
 
-        let mut spans = Vec::new();
+        // Pieces of text, each with whether a drawn line stands before it.
+        let mut spans: Vec<(Span, bool)> = Vec::new();
         let mut start = 0;
-        let mut last_x1: Option<f32> = None;
+        let mut walled = false;
+        let mut last: Option<&Glyph> = None;
         for (i, g) in members.iter().enumerate() {
             if g.is_space() {
                 continue;
             }
-            if let Some(x1) = last_x1
-                && g.x0 - x1 > SPLIT_GAP * g.size
-            {
-                spans.extend(Span::from_glyphs(&members[start..i]));
-                start = i;
+            if let Some(prev) = last {
+                // A cell border between two characters always parts them.
+                let wall = walls.iter().any(|w| {
+                    let x = (w.x0 + w.x1) / 2.0;
+                    x > prev.x1 - 0.5
+                        && x < g.x0 + 0.5
+                        && w.top < g.center_y()
+                        && w.bottom > g.center_y()
+                });
+                if wall || g.x0 - prev.x1 > SPLIT_GAP * g.size {
+                    spans.extend(Span::from_glyphs(&members[start..i]).map(|s| (s, walled)));
+                    start = i;
+                    walled = wall;
+                }
             }
-            last_x1 = Some(g.x1);
+            last = Some(g);
         }
-        spans.extend(Span::from_glyphs(&members[start..]));
+        spans.extend(Span::from_glyphs(&members[start..]).map(|s| (s, walled)));
 
-        // A bullet or number standing apart belongs to the text after it.
+        // A bullet or number standing apart belongs to the text after it,
+        // unless a drawn line parts them.
         let mut merged: Vec<Span> = Vec::new();
-        for span in spans {
+        for (span, walled) in spans {
             match merged.last_mut() {
-                Some(prev) if marker(&prev.text()).is_some_and(|m| m.rest.is_empty()) => {
+                Some(prev)
+                    if !walled && marker(&prev.text()).is_some_and(|m| m.rest.is_empty()) =>
+                {
                     prev.absorb(span)
                 }
                 _ => merged.push(span),
@@ -262,35 +280,285 @@ pub(crate) enum Raw {
         level: u8,
         ordered: bool,
     },
-    /// Table rows, each a list of cells with their column span.
+    /// Table rows. Cells covered by a merged cell above are left out.
     Table {
-        rows: Vec<Vec<(String, u32)>>,
+        rows: Vec<Vec<RawCell>>,
         irregular: bool,
     },
 }
 
+/// A table cell's text and how many columns and rows it spans.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct RawCell {
+    pub text: String,
+    pub cols: u32,
+    pub rows: u32,
+}
+
+impl RawCell {
+    fn new(text: String, cols: u32) -> Self {
+        Self {
+            text,
+            cols,
+            rows: 1,
+        }
+    }
+}
+
 /// One page's blocks in reading order, and whether its layout is hard to
 /// read reliably.
-pub(crate) fn blocks(rows: Vec<Vec<Span>>) -> (Vec<Raw>, bool) {
+pub(crate) fn blocks(rows: Vec<Vec<Span>>, grids: &[Grid]) -> (Vec<Raw>, bool) {
     if rows.is_empty() {
         return (Vec::new(), false);
     }
-    let left = rows.iter().flatten().map(|s| s.x0).fold(f32::MAX, f32::min);
-    let right = rows.iter().flatten().map(|s| s.x1).fold(f32::MIN, f32::max);
-    let text_width = (right - left).max(1.0);
+    let mut spans: Vec<Span> = rows.into_iter().flatten().collect();
+    let right = spans.iter().map(|s| s.x1).fold(f32::MIN, f32::max);
+
+    // Ruled tables are read from their grid. Each stands in the text as one
+    // placeholder piece, so it keeps its place in the reading order.
+    let mut tables = Vec::new();
+    for grid in grids {
+        let (inside, rest): (Vec<Span>, Vec<Span>) = spans
+            .into_iter()
+            .partition(|s| grid.contains((s.x0 + s.x1) / 2.0, (s.top + s.bottom) / 2.0));
+        spans = rest;
+        let size = common_size(inside.iter().map(|s| s.size));
+        match grid_table(grid, &inside) {
+            Some(rows) => {
+                spans.push(Span {
+                    pieces: vec![(
+                        format!("{PLACEHOLDER}{}", tables.len()),
+                        GlyphStyle::default(),
+                    )],
+                    x0: grid.x0(),
+                    x1: grid.x1(),
+                    top: grid.top(),
+                    bottom: grid.bottom(),
+                    size,
+                    bold: false,
+                });
+                tables.push(Some(rows));
+            }
+            None => spans.extend(inside),
+        }
+    }
 
     // Reading order by recursive XY-cut: split at clear column gutters
     // first, then at the widest horizontal gaps. Tables are found in the
     // regions left at the end, so a table's columns are not read as page
     // columns and justified text is not read as a table.
-    let spans: Vec<Span> = rows.into_iter().flatten().collect();
     let mut out = Vec::new();
     let mut complex = false;
     let mut keys = 0;
     xy_cut(spans, (0, 0), &mut keys, &mut out, &mut complex);
-    let _ = text_width;
 
-    (group(out, right), complex)
+    (group(out, right, tables), complex)
+}
+
+/// A table whose rows are ruled but whose columns are not: each ruled row's
+/// text is gathered into pieces that stand apart, and the columns come from
+/// how those pieces line up.
+fn ruled_rows_table(grid: &Grid, spans: &[Span]) -> Option<Cells> {
+    let mut bands: Vec<Vec<&Span>> = vec![Vec::new(); grid.ys.len() - 1];
+    for s in spans {
+        let (row, _, _) = grid.cell_at((s.x0 + s.x1) / 2.0, (s.top + s.bottom) / 2.0);
+        bands[row].push(s);
+    }
+    let mut rows: Vec<Vec<Span>> = Vec::new();
+    for mut band in bands.into_iter().filter(|b| !b.is_empty()) {
+        band.sort_by(|a, b| a.top.total_cmp(&b.top).then(a.x0.total_cmp(&b.x0)));
+        // Lines of one cell overlap across; separate cells do not.
+        let mut pieces: Vec<Span> = Vec::new();
+        for s in band {
+            match pieces
+                .iter_mut()
+                .find(|p| s.x0 < p.x1 + 0.5 * s.size && s.x1 > p.x0 - 0.5 * s.size)
+            {
+                Some(p) => p.join(s.clone()),
+                None => pieces.push(s.clone()),
+            }
+        }
+        pieces.sort_by(|a, b| a.x0.total_cmp(&b.x0));
+        rows.push(pieces);
+    }
+    if rows.len() < 2 || rows.iter().filter(|r| r.len() >= 2).count() * 2 < rows.len() {
+        return None;
+    }
+    table_columns(&rows)?;
+    match table(rows) {
+        Raw::Table { rows, .. } => Some(rows),
+        _ => None,
+    }
+}
+
+/// Adds a line of a cell's text, mending a word split at the line end.
+fn append(text: &mut String, more: &str) {
+    if more.is_empty() {
+        return;
+    }
+    if text.ends_with('-') && more.starts_with(char::is_lowercase) {
+        text.pop();
+    } else if !text.is_empty() {
+        text.push(' ');
+    }
+    text.push_str(more);
+}
+
+/// Starts the text of a piece that stands for a ruled table.
+const PLACEHOLDER: char = '\u{0}';
+
+/// The ruled table a piece stands for.
+fn placeholder(span: &Span) -> Option<usize> {
+    span.pieces
+        .first()?
+        .0
+        .strip_prefix(PLACEHOLDER)?
+        .parse()
+        .ok()
+}
+
+type Cells = Vec<Vec<RawCell>>;
+
+/// Reads the text inside a grid into rows of cells. Returns None when the
+/// grid holds prose or too little text to be a table.
+fn grid_table(grid: &Grid, spans: &[Span]) -> Option<Cells> {
+    if grid.xs.len() < 3 {
+        return ruled_rows_table(grid, spans);
+    }
+    let lines = rows_of(spans);
+    if lines.len() < 2 {
+        return None;
+    }
+
+    // Text by grid row, then by line within it.
+    let mut bands: Vec<Vec<Vec<(usize, &Span)>>> = vec![Vec::new(); grid.ys.len() - 1];
+    for line in &lines {
+        let mut by_band: std::collections::BTreeMap<usize, Vec<(usize, &Span)>> =
+            Default::default();
+        for s in line {
+            let (row, first, _) = grid.cell_at((s.x0 + s.x1) / 2.0, (s.top + s.bottom) / 2.0);
+            by_band.entry(row).or_default().push((first, s));
+        }
+        for (row, cells) in by_band {
+            bands[row].push(cells);
+        }
+    }
+
+    let prose = lines
+        .iter()
+        .filter(|r| r.iter().any(|s| s.chars() >= 60))
+        .count();
+    // Lines drawn between rows make a table even when its cells hold
+    // sentences; a box split only into columns, or with one row holding
+    // most of the text, may be a page layout.
+    let crowded = lines.len() >= 10 && bands.iter().any(|b| b.len() * 2 > lines.len());
+    let ruled = grid.ruled_rows && !crowded;
+    if !ruled && prose * 2 > lines.len() {
+        return None;
+    }
+    // Running text fills the width of its box on most lines; table cells
+    // rarely do.
+    let full = spans
+        .iter()
+        .filter(|s| {
+            let (_, first, last) = grid.cell_at((s.x0 + s.x1) / 2.0, (s.top + s.bottom) / 2.0);
+            let width = grid.xs[last + 1] - grid.xs[first];
+            s.x1 - s.x0 >= 0.75 * width && s.chars() >= 15
+        })
+        .count();
+    // Words split across lines are a mark of running text too.
+    let split_words = spans
+        .iter()
+        .filter(|s| {
+            let t = s.text();
+            let mut end = t.trim_end().chars().rev();
+            end.next() == Some('-') && end.next().is_some_and(char::is_alphabetic)
+        })
+        .count();
+    if !ruled
+        && lines.len() >= 6
+        && (full * 3 >= spans.len() * 2 || split_words >= 3.max(spans.len() / 12))
+    {
+        return None;
+    }
+
+    let mut out: Cells = Vec::new();
+    // For each first column, the cell that last started there: its row,
+    // its place in the row and its last column.
+    let mut above: std::collections::HashMap<usize, (usize, usize, usize)> = Default::default();
+    for (row, band) in bands.iter().enumerate() {
+        if band.is_empty() {
+            continue;
+        }
+        let cells_of = |line: &Vec<(usize, &Span)>| {
+            let mut c: Vec<usize> = line.iter().map(|(f, _)| *f).collect();
+            c.dedup();
+            c
+        };
+        // Rows drawn without lines between them: each line that fills
+        // several cells, or the first, starts a row; other lines continue
+        // the cells above.
+        let split = band.len() >= 3
+            && band.iter().filter(|l| cells_of(l).len() >= 2).count() * 10 >= band.len() * 6;
+        let mut groups: Vec<Vec<(usize, &Span)>> = Vec::new();
+        for line in band {
+            let starts = cells_of(line).len() >= 2 || cells_of(line).contains(&0);
+            match groups.last_mut() {
+                Some(g) if !(split && starts) => g.extend(line.iter().copied()),
+                _ => groups.push(line.clone()),
+            }
+        }
+        let splits = &grid.splits[row];
+        for (g, group) in groups.into_iter().enumerate() {
+            // (first column, last column, text) for each cell of the row.
+            let cells: Vec<(usize, usize, String)> = splits
+                .windows(2)
+                .map(|w| {
+                    let mut text = String::new();
+                    for (_, s) in group.iter().filter(|(f, _)| *f == w[0]) {
+                        let t = s.text();
+                        append(&mut text, t.trim());
+                    }
+                    (w[0], w[1] - 1, text)
+                })
+                .collect();
+            // A cell with no line above it runs on from the cell above.
+            let open = |first: usize, last: usize| {
+                g == 0
+                    && !grid.ruled_above(row, grid.xs[first], grid.xs[last + 1])
+                    && above.get(&first).is_some_and(|a| a.2 == last)
+            };
+            let all_open = cells.iter().all(|(f, l, _)| open(*f, *l));
+            let mut built = Vec::new();
+            let mut starts = Vec::new();
+            let mut merged = false;
+            for (first, last, text) in cells {
+                if open(first, last) {
+                    let (r, i, _) = above[&first];
+                    append(&mut out[r][i].text, &text);
+                    if !all_open {
+                        out[r][i].rows += 1;
+                    }
+                    merged = true;
+                    continue;
+                }
+                starts.push((first, last));
+                built.push(RawCell::new(text, (last - first + 1) as u32));
+            }
+            if all_open && merged {
+                continue;
+            }
+            if !merged && built.iter().all(|c| c.text.is_empty()) {
+                continue;
+            }
+            for (i, (first, last)) in starts.into_iter().enumerate() {
+                above.insert(first, (out.len(), i, last));
+            }
+            out.push(built);
+        }
+    }
+    let filled = |r: &Vec<RawCell>| r.iter().filter(|c| !c.text.is_empty()).count();
+    (out.len() >= 2 && out.iter().any(|r| filled(r) >= 2)).then_some(out)
 }
 
 /// Text in reading order. Lines carry a (band, column) key: a change of key
@@ -298,11 +566,13 @@ pub(crate) fn blocks(rows: Vec<Vec<Span>>) -> (Vec<Raw>, bool) {
 enum Ordered {
     Line(Span, (usize, usize)),
     Table(Vec<Vec<Span>>),
+    /// A ruled table, by its index.
+    Grid(usize),
 }
 
 /// Rows of short separate pieces of text, like table cells.
 fn is_tabular(row: &[Span]) -> bool {
-    if row.len() < 2 {
+    if row.len() < 2 || row.iter().any(|s| placeholder(s).is_some()) {
         return false;
     }
     let chars: Vec<usize> = row.iter().map(Span::chars).collect();
@@ -415,6 +685,16 @@ fn flow(spans: Vec<Span>, key: (usize, usize), out: &mut Vec<Ordered>) {
     let tabular: Vec<bool> = rows.iter().map(|r| is_tabular(r)).collect();
     let mut i = 0;
     while i < rows.len() {
+        if rows[i].iter().any(|s| placeholder(s).is_some()) {
+            for piece in std::mem::take(&mut rows[i]) {
+                match placeholder(&piece) {
+                    Some(n) => out.push(Ordered::Grid(n)),
+                    None => out.push(Ordered::Line(piece, key)),
+                }
+            }
+            i += 1;
+            continue;
+        }
         if tabular[i] {
             let mut j = i + 1;
             while j < rows.len() && tabular[j] && close(&rows[j - 1], &rows[j]) {
@@ -550,7 +830,7 @@ fn split_strips(spans: &[Span]) -> Option<Vec<Vec<usize>>> {
 }
 
 /// Groups ordered lines into paragraphs and list items.
-fn group(ordered: Vec<Ordered>, right: f32) -> Vec<Raw> {
+fn group(ordered: Vec<Ordered>, right: f32, mut tables: Vec<Option<Cells>>) -> Vec<Raw> {
     let mut out: Vec<Raw> = Vec::new();
     let mut current: Option<(Raw, (usize, usize), f32)> = None;
     let mut column_left: f32 = f32::MAX;
@@ -573,6 +853,16 @@ fn group(ordered: Vec<Ordered>, right: f32) -> Vec<Raw> {
             Ordered::Table(rows) => {
                 close_current(&mut current, &mut out);
                 out.push(table(rows));
+                continue;
+            }
+            Ordered::Grid(n) => {
+                close_current(&mut current, &mut out);
+                if let Some(rows) = tables.get_mut(n).and_then(Option::take) {
+                    out.push(Raw::Table {
+                        rows,
+                        irregular: false,
+                    });
+                }
                 continue;
             }
             Ordered::Line(span, key) => (span, key),
@@ -782,7 +1072,7 @@ fn table(rows: Vec<Vec<Span>>) -> Raw {
     };
     let width = columns.len();
     let mut irregular = false;
-    let mut out: Vec<Vec<(String, u32)>> = Vec::new();
+    let mut out: Vec<Vec<RawCell>> = Vec::new();
     for row in rows {
         let mut cells: Vec<String> = vec![String::new(); width];
         let mut spans: Vec<(usize, u32)> = Vec::new();
@@ -801,7 +1091,7 @@ fn table(rows: Vec<Vec<Span>>) -> Raw {
         let mut c = 0;
         while c < width {
             let span = spans.iter().find(|(s, _)| *s == c).map_or(1, |(_, n)| *n);
-            built.push((std::mem::take(&mut cells[c]), span));
+            built.push(RawCell::new(std::mem::take(&mut cells[c]), span));
             c += span as usize;
         }
         out.push(built);
@@ -836,7 +1126,7 @@ mod tests {
                     rows.iter()
                         .map(|r| r
                             .iter()
-                            .map(|(t, _)| t.as_str())
+                            .map(|c| c.text.as_str())
                             .collect::<Vec<_>>()
                             .join("|"))
                         .collect::<Vec<_>>()
@@ -847,7 +1137,7 @@ mod tests {
     }
 
     fn read(lines: Vec<Vec<Glyph>>) -> Vec<String> {
-        texts(&blocks(rows(&page(1, lines))).0)
+        texts(&blocks(rows(&page(1, lines)), &[]).0)
     }
 
     #[test]

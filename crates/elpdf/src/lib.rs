@@ -23,6 +23,7 @@
 //! ```
 
 mod build;
+mod grid;
 mod layout;
 mod page;
 mod pdf;

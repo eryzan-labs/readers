@@ -95,38 +95,97 @@ fn list_md(ordered: bool, items: &[ListItem]) -> String {
         .join("\n")
 }
 
+/// A pipe table, or an HTML table when a merged cell holds text, since pipe
+/// tables cannot show merged cells. Empty merged cells become empty cells.
 fn table_md(table: &Table) -> String {
-    let cols = table.rows.iter().map(Vec::len).max().unwrap_or(0);
+    let merged_text =
+        table.rows.iter().flatten().any(|c| {
+            (c.col_span > 1 || c.row_span > 1) && !inlines_md(&c.content).trim().is_empty()
+        });
+    if merged_text {
+        return table_html(table);
+    }
+    let grid = table.grid();
+    let cols = grid.first().map_or(0, Vec::len);
     if cols == 0 {
         return String::new();
     }
-    let cell_text = |row: &[crate::model::Cell], c: usize| -> String {
-        row.get(c)
-            .map(|cell| {
-                inlines_md(&cell.content)
-                    .replace('|', "\\|")
-                    .replace('\n', "<br>")
-            })
-            .unwrap_or_default()
+    let cell_text = |cell: &Option<&crate::model::Cell>| -> String {
+        cell.map(|cell| {
+            inlines_md(&cell.content)
+                .replace('|', "\\|")
+                .replace('\n', "<br>")
+        })
+        .unwrap_or_default()
     };
     let line = |cells: Vec<String>| format!("| {} |", cells.join(" | "));
 
-    let (header, body): (Vec<String>, &[Vec<crate::model::Cell>]) = if table.header_rows > 0 {
-        let first = &table.rows[0];
-        (
-            (0..cols).map(|c| cell_text(first, c)).collect(),
-            &table.rows[1..],
-        )
+    let (header, body) = if table.header_rows > 0 {
+        (grid[0].iter().map(cell_text).collect(), &grid[1..])
     } else {
-        (vec![String::new(); cols], &table.rows[..])
+        (vec![String::new(); cols], &grid[..])
     };
 
     let mut out = vec![line(header), line(vec!["---".to_owned(); cols])];
     out.extend(
         body.iter()
-            .map(|row| line((0..cols).map(|c| cell_text(row, c)).collect())),
+            .map(|row| line(row.iter().map(cell_text).collect())),
     );
     out.join("\n")
+}
+
+fn table_html(table: &Table) -> String {
+    let mut out = vec!["<table>".to_owned()];
+    for (r, row) in table.rows.iter().enumerate() {
+        let tag = if r < table.header_rows { "th" } else { "td" };
+        let mut line = String::from("<tr>");
+        for cell in row {
+            line.push('<');
+            line.push_str(tag);
+            if cell.col_span > 1 {
+                line.push_str(&format!(" colspan=\"{}\"", cell.col_span));
+            }
+            if cell.row_span > 1 {
+                line.push_str(&format!(" rowspan=\"{}\"", cell.row_span));
+            }
+            line.push('>');
+            line.push_str(&inlines_html(&cell.content));
+            line.push_str(&format!("</{tag}>"));
+        }
+        line.push_str("</tr>");
+        out.push(line);
+    }
+    out.push("</table>".to_owned());
+    out.join("\n")
+}
+
+fn inlines_html(inlines: &[Inline]) -> String {
+    inlines
+        .iter()
+        .map(|inline| match inline {
+            Inline::Text { text } => escape_html(text),
+            Inline::Strong { content } => format!("<strong>{}</strong>", inlines_html(content)),
+            Inline::Emphasis { content } => format!("<em>{}</em>", inlines_html(content)),
+            Inline::Code { code } => format!("<code>{}</code>", escape_html(code)),
+            Inline::Link { content, url } => {
+                format!(
+                    "<a href=\"{}\">{}</a>",
+                    escape_html(url),
+                    inlines_html(content)
+                )
+            }
+            Inline::LineBreak => "<br>".to_owned(),
+        })
+        .collect::<String>()
+        // A blank line would end the HTML block.
+        .replace('\n', "<br>")
+}
+
+fn escape_html(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
 }
 
 fn inlines_md(inlines: &[Inline]) -> String {
@@ -154,9 +213,23 @@ fn inline_md(inline: &Inline) -> String {
 
 /// Escapes characters that Markdown would otherwise treat as formatting.
 fn escape_text(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
     let mut out = String::with_capacity(text.len());
-    for ch in text.chars() {
-        if matches!(ch, '\\' | '`' | '*' | '_' | '[' | ']' | '<' | '>') {
+    for (i, &ch) in chars.iter().enumerate() {
+        let before = i.checked_sub(1).map(|j| chars[j]);
+        let after = chars.get(i + 1).copied();
+        let needed = match ch {
+            '\\' | '`' | '*' | '[' | ']' => true,
+            // Only where it could start a tag or an autolink.
+            '<' => after.is_some_and(|c| c.is_ascii_alphabetic() || matches!(c, '/' | '!' | '?')),
+            // Inside a word, as in snake_case, it cannot mark emphasis.
+            '_' => {
+                !(before.is_some_and(char::is_alphanumeric)
+                    && after.is_some_and(char::is_alphanumeric))
+            }
+            _ => false,
+        };
+        if needed {
             out.push('\\');
         }
         out.push(ch);
@@ -167,7 +240,7 @@ fn escape_text(text: &str) -> String {
 /// Stops a paragraph that starts with `#`, `-`, `+`, `=` or `1.` from turning
 /// into a heading or a list.
 fn escape_line_start(text: &str) -> String {
-    if text.starts_with(['#', '-', '+', '=']) {
+    if text.starts_with(['#', '-', '+', '=', '>']) {
         return format!("\\{text}");
     }
     let digits = text.chars().take_while(char::is_ascii_digit).count();

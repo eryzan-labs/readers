@@ -140,14 +140,14 @@ commit. Each category scores the share of its checks that pass.
 
 | Category | Tests | elpdf | PyMuPDF 2.2 | pypdf 7.3.1 | pdfplumber 0.11.11 |
 |---|---|---|---|---|---|
-| headers_footers | 760 | 62.2 | 39.3 | 39.6 | 42.2 |
-| multi_column | 884 | 60.2 | 55.4 | 54.6 | 10.0 |
+| headers_footers | 760 | 61.8 | 39.3 | 39.6 | 42.2 |
+| multi_column | 884 | 60.3 | 55.4 | 54.6 | 10.0 |
 | long_tiny_text | 442 | 60.6 | 49.1 | 47.3 | 7.7 |
-| tables | 1022 | 39.7 | 0.1 | 0.1 | 0.1 |
-| **Average** | | **55.7** | **36.0** | **35.4** | **15.0** |
+| tables | 1022 | 51.7 | 0.1 | 0.1 | 0.1 |
+| **Average** | | **58.6** | **36.0** | **35.4** | **15.0** |
 
-elpdf was tuned on the even-numbered PDFs only (`--half even`): 44.4 before, 59.0 after.
-The odd half was held back and checked at the end: 38.8 before, 51.8 after.
+elpdf was tuned on the even-numbered PDFs only (`--half even`): 44.4 before, 61.9 after.
+The odd half was held back and checked at the end: 38.8 before, 54.8 after.
 
 Notes:
 
@@ -156,7 +156,7 @@ Notes:
 - 81 of the pages have no text layer; no reader here can pass their checks.
 - The header and footer checks only test that text is absent, so the other categories
   guard against removing too much.
-- elpdf writes `*` and `_` in text as `\*` and `\_`, as Markdown requires; the scorer
-  compares raw characters, so a few checks fail on that alone.
+- elpdf writes `*` in text as `\*`, as Markdown requires; the scorer compares raw
+  characters, so a few checks fail on that alone.
 - The scans and LaTeX maths categories are left out: elpdf does no OCR and writes
   formulas as plain text.

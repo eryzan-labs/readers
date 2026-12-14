@@ -159,3 +159,69 @@ fn empty_image_placeholder_is_left_out_of_markdown() {
         .with(Block::paragraph("After."));
     assert_eq!(doc.to_markdown(), "Before.\n\nAfter.\n");
 }
+
+#[test]
+fn markdown_escapes_only_where_needed() {
+    let doc = Document::new()
+        .with(Block::paragraph(
+            "p < 0.05 and x_max, but <b> and _note_ and a*b",
+        ))
+        .with(Block::paragraph("> not a quote"));
+    assert_eq!(
+        doc.to_markdown(),
+        "p < 0.05 and x_max, but \\<b> and \\_note\\_ and a\\*b\n\n\\> not a quote\n"
+    );
+}
+
+#[test]
+fn merged_cells_keep_their_columns() {
+    let cell = |text: &str, col_span: u32, row_span: u32| Cell {
+        content: vec![Inline::text(text)],
+        col_span,
+        row_span,
+    };
+    let table = Table {
+        header_rows: 1,
+        rows: vec![
+            vec![cell("Group", 1, 1), cell("Name", 1, 1), cell("Value", 1, 1)],
+            vec![cell("A", 1, 2), cell("one", 1, 1), cell("1", 1, 1)],
+            vec![cell("two", 1, 1), cell("2", 1, 1)],
+            vec![cell("Total", 2, 1), cell("3", 1, 1)],
+        ],
+    };
+    let grid = table.grid();
+    assert!(grid.iter().all(|row| row.len() == 3));
+    assert!(grid[2][0].is_none());
+    assert_eq!(
+        grid[2][1].map(|c| &c.content),
+        Some(&vec![Inline::text("two")])
+    );
+
+    let doc = Document::new().with(Block::new(BlockKind::Table(table)));
+    let md = doc.to_markdown();
+    assert!(md.starts_with("<table>\n<tr><th>Group</th>"), "{md}");
+    assert!(md.contains("<td rowspan=\"2\">A</td>"), "{md}");
+    assert!(md.contains("<tr><td>two</td><td>2</td></tr>"), "{md}");
+    assert!(md.contains("<td colspan=\"2\">Total</td>"), "{md}");
+    assert!(doc.to_text().contains("\ttwo\t2"), "{}", doc.to_text());
+}
+
+#[test]
+fn empty_merged_cells_stay_in_a_pipe_table() {
+    let mut total = Cell::text("");
+    total.col_span = 2;
+    let table = Table {
+        header_rows: 1,
+        rows: vec![
+            vec![Cell::text("Item"), Cell::text("Cost"), Cell::text("Due")],
+            vec![Cell::text("Total"), total],
+        ],
+    };
+    let md = Document::new()
+        .with(Block::new(BlockKind::Table(table)))
+        .to_markdown();
+    assert_eq!(
+        md,
+        "| Item | Cost | Due |\n| --- | --- | --- |\n| Total |  |  |\n"
+    );
+}

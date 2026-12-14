@@ -113,10 +113,12 @@ fn gaps_merged_cells_and_rich_text() {
         3,
         "the empty C3 is kept so columns line up"
     );
+    // Merged cells make an HTML table, which keeps the columns lined up.
+    let md = doc.to_markdown();
+    assert!(md.contains("<th colspan=\"2\">Q1</th>"), "{md}");
     assert!(
-        doc.to_markdown().contains("| Bold name |  | 7 |"),
-        "{}",
-        doc.to_markdown()
+        md.contains("<tr><td>Bold name</td><td></td><td>7</td></tr>"),
+        "{md}"
     );
 }
 

@@ -1,6 +1,6 @@
 # eldoc
 
-A shared document format for AI, search and data tools. Part of [Eryzan readers](https://github.com/eryzanlabs/readers).
+A shared document format for AI, search and data tools. Part of [Eryzan readers](https://github.com/eryzan-labs/readers).
 
 Every Eryzan reader (web pages, Office files, PDFs) produces an `eldoc::Document`, so any tool
 can use any reader and get the same structure: headings, paragraphs, lists, tables, code,
@@ -44,7 +44,7 @@ Refunds above 50,000 need approval from finance.
 
 | Method | Output |
 |---|---|
-| `to_markdown()` | GitHub-flavoured Markdown, with tables |
+| `to_markdown()` | GitHub-flavoured Markdown, with tables (HTML tables when a merged cell holds text) |
 | `to_text()` | Plain text, no formatting marks |
 | `to_json()` / `from_json()` | Versioned JSON, described in [FORMAT.md](FORMAT.md) |
 | `chunks()` | Search-ready pieces labelled with their heading path, such as `Handbook › Refunds › Limits` |

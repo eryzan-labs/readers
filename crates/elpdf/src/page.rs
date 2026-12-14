@@ -48,6 +48,23 @@ pub(crate) struct Page {
     pub image_cover: f32,
     /// Characters that are rotated or vertical, which elpdf leaves out.
     pub rotated: usize,
+    /// Straight horizontal and vertical lines drawn on the page.
+    pub rules: Vec<Rule>,
+}
+
+/// A drawn horizontal or vertical line, such as a table border.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Rule {
+    pub x0: f32,
+    pub x1: f32,
+    pub top: f32,
+    pub bottom: f32,
+}
+
+impl Rule {
+    pub fn is_horizontal(&self) -> bool {
+        self.x1 - self.x0 >= self.bottom - self.top
+    }
 }
 
 #[cfg(test)]
@@ -98,6 +115,7 @@ pub(crate) mod build {
             glyphs: lines.into_iter().flatten().collect(),
             image_cover: 0.0,
             rotated: 0,
+            rules: Vec::new(),
         }
     }
 }

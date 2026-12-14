@@ -39,7 +39,15 @@ and versions follow [Semantic Versioning](https://semver.org/).
   hide them; tables are found inside each region and must line up in columns, so
   justified text is no longer read as a table; small-type lines at page edges are
   removed while footnotes stay; line-end hyphens and picture-font bullets are read.
-- Benchmarks: elpdf scores 55.7 on the four text-layer categories of olmOCR-bench
-  (PyMuPDF 36.0, pypdf 35.4, pdfplumber 15.0).
+- elpdf: tables drawn with lines are read from their grid, so wrapped cell text stays in
+  its cell and merged cells are kept; tables whose rows are ruled but whose columns are
+  not are read too.
+- eldoc: tables where a merged cell holds text are written to Markdown as HTML tables,
+  and other tables and plain-text rows keep their columns; before, cells after a merged
+  cell moved left. `Table::grid()`
+  and `Table::has_merged_cells()` added.
+- eldoc: Markdown escapes `<` and `_` only where they could start a tag or emphasis.
+- Benchmarks: elpdf scores 58.6 on the four text-layer categories of olmOCR-bench
+  (PyMuPDF 36.0, pypdf 35.4, pdfplumber 15.0); tables 51.7.
 - Benchmarks (`bench/`): F1 0.965 on the Article Extraction Benchmark and 0.902 on the
   trafilatura evaluation set, at about 1.3 ms per page.

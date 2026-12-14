@@ -5,7 +5,8 @@ use std::collections::HashMap;
 use eldoc::{Block, BlockKind, Cell, Document, Flag, Inline, ListItem, Metadata, Origin, Table};
 
 use crate::Options;
-use crate::layout::{self, Raw, Span};
+use crate::grid;
+use crate::layout::{self, Raw, RawCell, Span};
 use crate::page::{GlyphStyle, Page};
 use crate::pdf::Info;
 
@@ -29,7 +30,7 @@ pub(crate) fn document(info: Info, pages: Vec<Page>, options: &Options) -> Docum
     for (page, rows) in pages.iter().zip(page_rows) {
         let start = pieces.len();
         let visible = page.glyphs.iter().filter(|g| !g.is_space()).count();
-        let (raws, complex) = layout::blocks(rows);
+        let (raws, complex) = layout::blocks(rows, &grid::find(&page.rules));
         read_page(raws, page.number, body, &mut pieces);
 
         let mut flags = Vec::new();
@@ -352,14 +353,15 @@ fn lists(items: Vec<(u8, bool, Vec<Inline>)>) -> Vec<Block> {
     out
 }
 
-fn table(rows: Vec<Vec<(String, u32)>>, irregular: bool) -> Block {
+fn table(rows: Vec<Vec<RawCell>>, irregular: bool) -> Block {
     let rows = rows
         .into_iter()
         .map(|row| {
             row.into_iter()
-                .map(|(text, span)| {
-                    let mut cell = Cell::text(text);
-                    cell.col_span = span;
+                .map(|c| {
+                    let mut cell = Cell::text(c.text);
+                    cell.col_span = c.cols;
+                    cell.row_span = c.rows;
                     cell
                 })
                 .collect()

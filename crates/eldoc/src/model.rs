@@ -305,6 +305,46 @@ impl Table {
                 .collect(),
         }
     }
+
+    /// True when some cell spans more than one row or column.
+    pub fn has_merged_cells(&self) -> bool {
+        self.rows
+            .iter()
+            .flatten()
+            .any(|c| c.col_span > 1 || c.row_span > 1)
+    }
+
+    /// The table as a full grid, with the same number of positions in every
+    /// row. A merged cell sits at its top-left position; the positions it
+    /// covers, and positions no cell fills, are `None`.
+    pub fn grid(&self) -> Vec<Vec<Option<&Cell>>> {
+        let rows = self.rows.len();
+        let mut out: Vec<Vec<Option<&Cell>>> = vec![Vec::new(); rows];
+        let mut taken: Vec<Vec<bool>> = vec![Vec::new(); rows];
+        for (r, row) in self.rows.iter().enumerate() {
+            let mut c = 0;
+            for cell in row {
+                while taken[r].get(c).copied().unwrap_or(false) {
+                    c += 1;
+                }
+                let (down, across) = (cell.row_span.max(1) as usize, cell.col_span.max(1) as usize);
+                for rr in r..(r + down).min(rows) {
+                    if taken[rr].len() < c + across {
+                        taken[rr].resize(c + across, false);
+                        out[rr].resize(c + across, None);
+                    }
+                    taken[rr][c..c + across].fill(true);
+                }
+                out[r][c] = Some(cell);
+                c += across;
+            }
+        }
+        let width = out.iter().map(Vec::len).max().unwrap_or(0);
+        for row in &mut out {
+            row.resize(width, None);
+        }
+        out
+    }
 }
 
 impl Cell {

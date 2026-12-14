@@ -1,7 +1,7 @@
 # elpdf
 
 Read PDF files into clean, structured text. Part of
-[Eryzan readers](https://github.com/eryzanlabs/readers).
+[Eryzan readers](https://github.com/eryzan-labs/readers).
 
 A PDF stores characters at positions on a page, not paragraphs or tables. elpdf rebuilds
 the structure from the layout and returns an [`eldoc`](../eldoc) document: headings,
@@ -68,8 +68,11 @@ paragraph. Words hyphenated at line ends are mended.
 **Structure.** Headings come from font size: the largest size is level 1, and short bold
 lines at body size are the lowest level. Lines starting with bullets, numbers, letters or
 roman numerals become lists, nested by indent; a numbered line in heading-sized type
-stays a heading. Rows of short pieces of text that line up in columns become tables;
-justified text, whose words spread out, does not. Bold,
+stays a heading. Tables drawn with lines are read from their grid: text that wraps
+inside a cell stays in that cell, and a cell with no line between it and the next row or
+column becomes a merged cell. Tables without lines are found from rows of short pieces
+of text that line up in columns; justified text, whose words spread out, does not count.
+Bold,
 italic and monospaced text is kept inline, and blocks set entirely in a monospaced font
 become code.
 
@@ -92,14 +95,14 @@ categories with a text layer; the others are scans and LaTeX maths):
 
 | Category | elpdf | PyMuPDF 2.2 | pypdf 7.3 | pdfplumber 0.11 |
 |---|---|---|---|---|
-| Headers and footers left out | 62.2 | 39.3 | 39.6 | 42.2 |
-| Columns in reading order | 60.2 | 55.4 | 54.6 | 10.0 |
+| Headers and footers left out | 61.8 | 39.3 | 39.6 | 42.2 |
+| Columns in reading order | 60.3 | 55.4 | 54.6 | 10.0 |
 | Small text read | 60.6 | 49.1 | 47.3 | 7.7 |
-| Table cells next to the right neighbours | 39.7 | 0.1 | 0.1 | 0.1 |
-| **Average** | **55.7** | **36.0** | **35.4** | **15.0** |
+| Table cells next to the right neighbours | 51.7 | 0.1 | 0.1 | 0.1 |
+| **Average** | **58.6** | **36.0** | **35.4** | **15.0** |
 
 The rules were tuned on half of the pages; on the other half, held back, elpdf went from
-38.8 to 51.8.
+38.8 to 54.8.
 
 Also checked on documents written with python-docx and turned into PDFs by LibreOffice: every
 expected heading, list, nested item, table row and column is found in the right form,
@@ -121,9 +124,9 @@ reproduce them.
 ## Scope
 
 Text is read from the PDF's text layer; elpdf does no OCR. Scanned pages are flagged so
-they can be sent to an OCR tool. Tables are found from text alignment, not from drawn
-ruling lines, so tables without clear columns, or with cells that wrap onto several
-lines, may come out as paragraphs or be flagged. Mathematical formulas come out as plain
+they can be sent to an OCR tool. Tables without drawn lines are found from text
+alignment, so those without clear columns, or with cells that wrap onto several lines,
+may come out as paragraphs or be flagged. Tables drawn as pictures are not read. Mathematical formulas come out as plain
 text, not LaTeX. Text in pictures, form fields and annotations is not read. Right-to-left and
 vertical scripts are not ordered yet.
 

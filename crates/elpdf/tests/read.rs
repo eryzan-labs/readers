@@ -128,3 +128,51 @@ fn reads_a_file_and_keeps_its_name() {
     assert_eq!(doc.meta.source.as_deref(), Some(path.to_str().unwrap()));
     std::fs::remove_dir_all(dir).ok();
 }
+
+#[test]
+fn ruled_table_with_wrapped_and_merged_cells() {
+    if !pdfium() {
+        return;
+    }
+    let text = [
+        t(
+            72.0,
+            730.0,
+            10.0,
+            "Repairs made during the spring inspection of the plant.",
+        ),
+        b(80.0, 686.0, 10.0, "Item"),
+        b(168.0, 686.0, 10.0, "Notes"),
+        t(80.0, 666.0, 10.0, "Pump"),
+        t(168.0, 666.0, 10.0, "Replaced the seal"),
+        t(168.0, 652.0, 10.0, "and cleaned the filter"),
+        t(80.0, 626.0, 10.0, "Valve"),
+        t(168.0, 626.0, 10.0, "Checked"),
+        t(80.0, 606.0, 10.0, "Pipe"),
+        t(168.0, 606.0, 10.0, "Bent"),
+        t(168.0, 586.0, 10.0, "Straightened"),
+    ];
+    let mut lines: Vec<[f32; 4]> = [700.0, 680.0, 640.0, 620.0, 580.0]
+        .iter()
+        .map(|&y| [72.0, y, 400.0, y])
+        .collect();
+    // No line under "Pipe": its cell spans two rows.
+    lines.push([160.0, 600.0, 400.0, 600.0]);
+    lines.extend([72.0, 160.0, 400.0].iter().map(|&x| [x, 580.0, x, 700.0]));
+    let doc = elpdf::read(&pdf_with_lines(&[(&text, &lines)], None)).unwrap();
+    let md = doc.to_markdown();
+    assert!(md.contains("<tr><th>Item</th><th>Notes</th></tr>"), "{md}");
+    assert!(
+        md.contains("<tr><td>Pump</td><td>Replaced the seal and cleaned the filter</td></tr>"),
+        "{md}"
+    );
+    assert!(
+        md.contains("<tr><td>Valve</td><td>Checked</td></tr>"),
+        "{md}"
+    );
+    assert!(
+        md.contains("<tr><td rowspan=\"2\">Pipe</td><td>Bent</td></tr>"),
+        "{md}"
+    );
+    assert!(md.contains("<tr><td>Straightened</td></tr>"), "{md}");
+}

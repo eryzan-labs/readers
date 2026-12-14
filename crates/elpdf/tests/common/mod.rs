@@ -54,6 +54,14 @@ fn escape(text: &str) -> String {
 
 /// A PDF with one US Letter page per entry, and an optional title.
 pub fn pdf(pages: &[Vec<Text>], title: Option<&str>) -> Vec<u8> {
+    let pages: Vec<(&[Text], &[[f32; 4]])> =
+        pages.iter().map(|p| (p.as_slice(), &[][..])).collect();
+    pdf_with_lines(&pages, title)
+}
+
+/// Like `pdf`, with straight lines drawn on each page, each given as
+/// `[x0, y0, x1, y1]` from the bottom left.
+pub fn pdf_with_lines(pages: &[(&[Text], &[[f32; 4]])], title: Option<&str>) -> Vec<u8> {
     let mut objects: Vec<String> = Vec::new();
     // 1 catalog, 2 pages, 3 regular font, 4 bold font, 5 info, then a page
     // and its content for each page.
@@ -80,7 +88,11 @@ pub fn pdf(pages: &[Vec<Text>], title: Option<&str>) -> Vec<u8> {
         ),
         None => "<< >>".into(),
     });
-    for (i, page) in pages.iter().enumerate() {
+    for (i, (page, lines)) in pages.iter().enumerate() {
+        let drawn: String = lines
+            .iter()
+            .map(|[x0, y0, x1, y1]| format!("0.5 w {x0} {y0} m {x1} {y1} l S\n"))
+            .collect();
         let content: String = page
             .iter()
             .map(|t| {
@@ -93,7 +105,8 @@ pub fn pdf(pages: &[Vec<Text>], title: Option<&str>) -> Vec<u8> {
                     escape(t.text)
                 )
             })
-            .collect();
+            .collect::<String>()
+            + &drawn;
         objects.push(format!(
             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
              /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents {} 0 R >>",

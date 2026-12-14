@@ -5,7 +5,7 @@ use std::sync::{Mutex, OnceLock};
 
 use pdfium_render::prelude::*;
 
-use crate::page::{Glyph, GlyphStyle, Page};
+use crate::page::{Glyph, GlyphStyle, Page, Rule};
 use crate::{Error, Options};
 
 /// Environment variable naming the PDFium library file, or its folder.
@@ -223,8 +223,10 @@ fn read_page(page: &PdfPage, number: u32) -> Result<Page, PdfiumError> {
     place_between_neighbours(&mut glyphs, &misplaced, &space_before);
 
     let mut cover = 0.0;
+    let mut rules = Vec::new();
     for object in page.objects().iter() {
         cover += image_area(&object);
+        path_rules(&object, width, height, &mut rules);
     }
     let area = (width * height).max(1.0);
     Ok(Page {
@@ -233,6 +235,7 @@ fn read_page(page: &PdfPage, number: u32) -> Result<Page, PdfiumError> {
         glyphs,
         image_cover: (cover / area).min(1.0),
         rotated,
+        rules,
     })
 }
 
@@ -303,6 +306,73 @@ fn place_between_neighbours(
         k += 1;
         keep[k - 1]
     });
+}
+
+/// Horizontal and vertical edges of a drawn path, such as table borders and
+/// cell boxes. Curves, slanted edges and boxes as large as the page are left
+/// out.
+fn path_rules(object: &PdfPageObject, width: f32, height: f32, out: &mut Vec<Rule>) {
+    let Some(path) = object.as_path_object() else {
+        return;
+    };
+    let filled = path
+        .fill_mode()
+        .is_ok_and(|mode| mode != PdfPathFillMode::None);
+    if !filled && !path.is_stroked().unwrap_or(false) {
+        return;
+    }
+    if let Ok(b) = object.bounds() {
+        let (w, h) = (
+            (b.right().value - b.left().value).abs(),
+            (b.top().value - b.bottom().value).abs(),
+        );
+        if w > 0.9 * width && h > 0.9 * height {
+            return;
+        }
+    }
+    let Ok(matrix) = path.matrix() else { return };
+    let segments = path.segments().transform(matrix);
+    let mut edge = |a: (f32, f32), b: (f32, f32)| {
+        // Only the part on the page.
+        let clamp = |p: (f32, f32)| (p.0.clamp(0.0, width), p.1.clamp(0.0, height));
+        let off = |v: f32, max: f32| !(-1.0..=max + 1.0).contains(&v);
+        if (off(a.0, width) && off(b.0, width) && (a.0 < 0.0) == (b.0 < 0.0))
+            || (off(a.1, height) && off(b.1, height) && (a.1 < 0.0) == (b.1 < 0.0))
+        {
+            return;
+        }
+        let (a, b) = (clamp(a), clamp(b));
+        let (dx, dy) = ((a.0 - b.0).abs(), (a.1 - b.1).abs());
+        if (dy < 1.0 && dx > 2.0) || (dx < 1.0 && dy > 2.0) {
+            out.push(Rule {
+                x0: a.0.min(b.0),
+                x1: a.0.max(b.0),
+                top: height - a.1.max(b.1),
+                bottom: height - a.1.min(b.1),
+            });
+        }
+    };
+    let mut start: Option<(f32, f32)> = None;
+    let mut last: Option<(f32, f32)> = None;
+    for segment in segments.iter() {
+        let point = (segment.x().value, segment.y().value);
+        match segment.segment_type() {
+            PdfPathSegmentType::MoveTo => start = Some(point),
+            PdfPathSegmentType::LineTo => {
+                if let Some(from) = last {
+                    edge(from, point);
+                }
+            }
+            _ => {}
+        }
+        last = Some(point);
+        if segment.is_close() {
+            if let Some(s) = start {
+                edge(point, s);
+            }
+            last = start;
+        }
+    }
 }
 
 /// Area covered by pictures in a page object, looking one level into forms.
