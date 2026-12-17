@@ -28,10 +28,10 @@ pub(crate) fn block_md(block: &Block) -> String {
             format!(
                 "{} {}",
                 "#".repeat(level),
-                inlines_md(content).replace('\n', " ")
+                inlines_md(content, false).replace('\n', " ")
             )
         }
-        BlockKind::Paragraph { content } => escape_line_start(&inlines_md(content)),
+        BlockKind::Paragraph { content } => escape_line_start(&inlines_md(content, false)),
         BlockKind::List { ordered, items } => list_md(*ordered, items),
         BlockKind::Table(table) => table_md(table),
         BlockKind::Code { language, text } => {
@@ -58,9 +58,13 @@ pub(crate) fn block_md(block: &Block) -> String {
             caption: None,
         } if alt.trim().is_empty() => String::new(),
         BlockKind::Image { alt, src, caption } => {
-            let image = format!("![{}]({})", escape_text(alt), src.as_deref().unwrap_or(""));
+            let image = format!(
+                "![{}]({})",
+                escape_text(alt, Brackets::All),
+                src.as_deref().unwrap_or("")
+            );
             match caption.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
-                Some(caption) => format!("{image}\n*{}*", escape_text(caption)),
+                Some(caption) => format!("{image}\n*{}*", escape_text(caption, Brackets::Last)),
                 None => image,
             }
         }
@@ -98,10 +102,9 @@ fn list_md(ordered: bool, items: &[ListItem]) -> String {
 /// A pipe table, or an HTML table when a merged cell holds text, since pipe
 /// tables cannot show merged cells. Empty merged cells become empty cells.
 fn table_md(table: &Table) -> String {
-    let merged_text =
-        table.rows.iter().flatten().any(|c| {
-            (c.col_span > 1 || c.row_span > 1) && !inlines_md(&c.content).trim().is_empty()
-        });
+    let merged_text = table.rows.iter().flatten().any(|c| {
+        (c.col_span > 1 || c.row_span > 1) && !inlines_md(&c.content, false).trim().is_empty()
+    });
     if merged_text {
         return table_html(table);
     }
@@ -112,7 +115,7 @@ fn table_md(table: &Table) -> String {
     }
     let cell_text = |cell: &Option<&crate::model::Cell>| -> String {
         cell.map(|cell| {
-            inlines_md(&cell.content)
+            inlines_md(&cell.content, false)
                 .replace('|', "\\|")
                 .replace('\n', "<br>")
         })
@@ -188,15 +191,32 @@ fn escape_html(text: &str) -> String {
         .replace('"', "&quot;")
 }
 
-fn inlines_md(inlines: &[Inline]) -> String {
-    inlines.iter().map(inline_md).collect()
+/// Writes inlines as Markdown. Inside a link's text every bracket is escaped,
+/// since an unpaired one would end the link early.
+fn inlines_md(inlines: &[Inline], in_link: bool) -> String {
+    let last = inlines.len().saturating_sub(1);
+    inlines
+        .iter()
+        .enumerate()
+        .map(|(i, inline)| {
+            let brackets = if in_link {
+                Brackets::All
+            } else if i == last {
+                Brackets::Last
+            } else {
+                Brackets::Inner
+            };
+            inline_md(inline, brackets)
+        })
+        .collect()
 }
 
-fn inline_md(inline: &Inline) -> String {
+fn inline_md(inline: &Inline, brackets: Brackets) -> String {
+    let in_link = brackets == Brackets::All;
     match inline {
-        Inline::Text { text } => escape_text(text),
-        Inline::Strong { content } => format!("**{}**", inlines_md(content)),
-        Inline::Emphasis { content } => format!("*{}*", inlines_md(content)),
+        Inline::Text { text } => escape_text(text, brackets),
+        Inline::Strong { content } => format!("**{}**", inlines_md(content, in_link)),
+        Inline::Emphasis { content } => format!("*{}*", inlines_md(content, in_link)),
         Inline::Code { code } => {
             let ticks = "`".repeat(longest_run(code, '`') + 1);
             let pad = if code.starts_with('`') || code.ends_with('`') {
@@ -206,20 +226,44 @@ fn inline_md(inline: &Inline) -> String {
             };
             format!("{ticks}{pad}{code}{pad}{ticks}")
         }
-        Inline::Link { content, url } => format!("[{}]({})", inlines_md(content), url),
+        Inline::Link { content, url } => format!("[{}]({})", inlines_md(content, true), url),
         Inline::LineBreak => "\\\n".to_owned(),
     }
 }
 
+/// Where a piece of text sits, which decides which brackets need escaping.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Brackets {
+    /// Inside a link's text or an image's alt text: escape all of them.
+    All,
+    /// More text may follow, so a bracket at the end is escaped.
+    Inner,
+    /// Nothing follows that could make a link.
+    Last,
+}
+
 /// Escapes characters that Markdown would otherwise treat as formatting.
-fn escape_text(text: &str) -> String {
+fn escape_text(text: &str, brackets: Brackets) -> String {
     let chars: Vec<char> = text.chars().collect();
     let mut out = String::with_capacity(text.len());
     for (i, &ch) in chars.iter().enumerate() {
         let before = i.checked_sub(1).map(|j| chars[j]);
         let after = chars.get(i + 1).copied();
         let needed = match ch {
-            '\\' | '`' | '*' | '[' | ']' => true,
+            '\\' | '`' | '*' => true,
+            // `[1]` alone stays text: brackets only make a link before `(`,
+            // `[` or `:`, and a checkbox as `[ ]` or `[x]`.
+            ']' => match after {
+                _ if brackets == Brackets::All => true,
+                Some(c) => matches!(c, '(' | '[' | ':'),
+                None => brackets == Brackets::Inner,
+            },
+            '[' => match (after, chars.get(i + 2)) {
+                _ if brackets == Brackets::All => true,
+                (Some(c), Some(']')) => matches!(c, ' ' | 'x' | 'X'),
+                (Some(_), Some(_)) => false,
+                _ => brackets == Brackets::Inner,
+            },
             // Only where it could start a tag or an autolink.
             '<' => after.is_some_and(|c| c.is_ascii_alphabetic() || matches!(c, '/' | '!' | '?')),
             // Inside a word, as in snake_case, it cannot mark emphasis.

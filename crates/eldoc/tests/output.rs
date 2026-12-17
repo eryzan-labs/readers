@@ -82,10 +82,14 @@ fn special_characters_are_escaped() {
     let doc = Document::new()
         .with(Block::paragraph("# not a heading"))
         .with(Block::paragraph("1. not a list"))
-        .with(Block::paragraph("a *star* and [brackets]"));
+        .with(Block::paragraph("a *star* and [brackets]"))
+        .with(Block::paragraph(
+            "as in [1], [2] and [3](not a link), [x] or [4]: here",
+        ));
     assert_eq!(
         doc.to_markdown(),
-        "\\# not a heading\n\n1\\. not a list\n\na \\*star\\* and \\[brackets\\]\n"
+        "\\# not a heading\n\n1\\. not a list\n\na \\*star\\* and [brackets]\n\n\
+         as in [1], [2] and [3\\](not a link), \\[x] or [4\\]: here\n"
     );
 }
 

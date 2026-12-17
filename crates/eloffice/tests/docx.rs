@@ -146,7 +146,7 @@ fn footnotes_are_numbered_and_listed_at_the_end() {
     );
     assert_eq!(
         md(&bytes),
-        "Claim\\[1\\] and more.\n\n\\[1\\] Source: annual survey.\n"
+        "Claim[1] and more.\n\n[1] Source: annual survey.\n"
     );
 }
 

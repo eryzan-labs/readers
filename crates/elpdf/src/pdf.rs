@@ -136,17 +136,38 @@ fn open_error(e: PdfiumError) -> Error {
 }
 
 /// How a page is read: the direction most of its text runs, as PDFium
-/// gives it (degrees clockwise), and the page's size before any rotation
-/// for display. Boxes are turned so that this text reads left to right,
-/// top to bottom.
+/// gives it (degrees clockwise) to the nearest quarter turn, the small tilt
+/// of a crooked scan on top of that, and the page's size before any
+/// rotation for display. Boxes are turned so that this text reads left to
+/// right, top to bottom.
 #[derive(Debug, Clone, Copy)]
 struct Frame {
     angle: u16,
+    tilt: f32,
     width: f32,
     height: f32,
 }
 
 impl Frame {
+    /// A character box (left, right, bottom, top) turned back by the tilt
+    /// about the page centre. The box PDFium gives holds the tilted glyph,
+    /// so the glyph's own size is worked back from it.
+    fn level(&self, l: f32, r: f32, b: f32, t: f32) -> (f32, f32, f32, f32) {
+        if self.tilt == 0.0 {
+            return (l, r, b, t);
+        }
+        let (sin, cos) = self.tilt.to_radians().sin_cos();
+        let (mx, my) = (self.width / 2.0, self.height / 2.0);
+        let (cx, cy) = ((l + r) / 2.0 - mx, (b + t) / 2.0 - my);
+        let (x, y) = (cx * cos - cy * sin + mx, cx * sin + cy * cos + my);
+        let (bw, bh) = (r - l, t - b);
+        let (sin, cos) = (sin.abs(), cos.abs());
+        let d = cos * cos - sin * sin;
+        let w = ((bw * cos - bh * sin) / d).max(0.2 * bw);
+        let h = ((bh * cos - bw * sin) / d).max(0.2 * bh);
+        (x - w / 2.0, x + w / 2.0, y - h / 2.0, y + h / 2.0)
+    }
+
     /// A box in PDF space (left, right, bottom, top, y up) as read:
     /// (x0, x1, top, bottom), y down.
     fn map(&self, l: f32, r: f32, b: f32, t: f32) -> (f32, f32, f32, f32) {
@@ -169,12 +190,16 @@ impl Frame {
     }
 }
 
-/// A character's direction to the nearest quarter turn, when it is within a
-/// degree of one.
-fn quarter(angle: f32) -> Option<u16> {
+/// Largest tilt of a crooked scan that is read level.
+const MAX_TILT: f32 = 15.0;
+
+/// A character's direction as the nearest quarter turn and how far off it
+/// it is, when that is within MAX_TILT degrees.
+fn quarter(angle: f32) -> Option<(u16, f32)> {
     let a = angle.rem_euclid(360.0);
     let q = (a / 90.0).round();
-    ((a - q * 90.0).abs() <= 1.0).then_some((q as u16 % 4) * 90)
+    let off = a - q * 90.0;
+    (off.abs() <= MAX_TILT).then_some(((q as u16 % 4) * 90, off))
 }
 
 fn read_page(page: &PdfPage, number: u32) -> Result<Page, PdfiumError> {
@@ -195,21 +220,35 @@ fn read_page(page: &PdfPage, number: u32) -> Result<Page, PdfiumError> {
     let text = page.text()?;
     // Read the page in the direction most of its text runs, so a table set
     // sideways is read like any other.
-    let mut turns = [0usize; 4];
+    let mut turns: [Vec<f32>; 4] = Default::default();
     for ch in text.chars().iter() {
         if ch.is_generated().unwrap_or(false) || ch.unicode_char().is_none_or(char::is_whitespace) {
             continue;
         }
-        if let Some(q) = quarter(ch.angle_degrees().unwrap_or(0.0)) {
-            turns[q as usize / 90] += 1;
+        if let Some((q, off)) = quarter(ch.angle_degrees().unwrap_or(0.0)) {
+            turns[q as usize / 90].push(off);
         }
     }
-    let most = (1..4).fold(0, |m, i| if turns[i] > turns[m] { i } else { m });
+    let most = (1..4).fold(0, |m, i| {
+        if turns[i].len() > turns[m].len() {
+            i
+        } else {
+            m
+        }
+    });
+    // A crooked scan's text layer is tilted as a whole; a page set straight
+    // is read as it is.
+    let offs = &mut turns[most];
+    offs.sort_by(f32::total_cmp);
+    let tilt = offs.get(offs.len() / 2).copied().unwrap_or(0.0);
     let frame = Frame {
         angle: most as u16 * 90,
+        tilt: if tilt.abs() > 1.0 { tilt } else { 0.0 },
         width,
         height,
     };
+    // How far a character may run off the page's direction and still be read.
+    let slack = if frame.tilt == 0.0 { 1.0 } else { 3.0 };
 
     for ch in text.chars().iter() {
         let Some(c) = ch.unicode_char() else { continue };
@@ -229,7 +268,9 @@ fn read_page(page: &PdfPage, number: u32) -> Result<Page, PdfiumError> {
             }
             continue;
         }
-        if quarter(ch.angle_degrees().unwrap_or(0.0)) != Some(frame.angle) {
+        let along = quarter(ch.angle_degrees().unwrap_or(0.0))
+            .is_some_and(|(q, off)| q == frame.angle && (off - frame.tilt).abs() <= slack);
+        if !along {
             rotated += 1;
             continue;
         }
@@ -242,7 +283,8 @@ fn read_page(page: &PdfPage, number: u32) -> Result<Page, PdfiumError> {
             rect.bottom().value,
             rect.top().value,
         );
-        let (x0, x1, top, bottom) = frame.map(l, r, b, t);
+        let (lx, rx, by, ty) = frame.level(l, r, b, t);
+        let (x0, x1, top, bottom) = frame.map(lx, rx, by, ty);
         // Type 3 fonts often report a size near zero and scale their
         // glyphs by their own matrix; the box height is then the size.
         let size = match ch.scaled_font_size().value {
@@ -280,7 +322,15 @@ fn read_page(page: &PdfPage, number: u32) -> Result<Page, PdfiumError> {
                 || ch.font_is_bold_reenforced()
                 || has(&["Bold", "Black", "Heavy", "Semibold", "SemiBold", "Demi"]),
             italic: ch.font_is_italic() || has(&["Italic", "Oblique"]),
-            mono: ch.font_is_fixed_pitch() || has(&["Mono", "Courier", "Consol", "Menlo"]),
+            // Hidden text laid over a scan is usually set in Courier; it is
+            // not code.
+            mono: (ch.font_is_fixed_pitch() || has(&["Mono", "Courier", "Consol", "Menlo"]))
+                && !ch.text_object().is_ok_and(|o| {
+                    matches!(
+                        o.render_mode(),
+                        PdfPageTextRenderMode::Invisible | PdfPageTextRenderMode::InvisibleClipping
+                    )
+                }),
         };
         glyphs.push(Glyph {
             c,
@@ -390,6 +440,10 @@ fn place_between_neighbours(
 /// out.
 fn path_rules(object: &PdfPageObject, frame: &Frame, out: &mut Vec<Rule>) {
     let (width, height) = (frame.width, frame.height);
+    // Lines on a crooked scan are part of the picture, not drawn.
+    if frame.tilt != 0.0 {
+        return;
+    }
     let Some(path) = object.as_path_object() else {
         return;
     };

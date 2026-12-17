@@ -11,7 +11,20 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - elpdf: in tables without lines, header and cell text wrapped onto more lines stays in
   its row; a row with one long cell no longer splits the table; a dash in an empty cell
   stays in its own column.
-- Benchmarks: elpdf scores 59.5 on olmOCR-bench (was 58.6); tables 53.7 (was 51.7).
+- elpdf: the text of a crooked scan is set straight before it is read, so tilted pages
+  are read instead of left out and their lines stay whole.
+- elpdf: lines are built from runs of text in content order, so a line that slopes a
+  little no longer mixes with the next; smaller text is joined to a line as raised marks
+  only when it is a few characters.
+- elpdf: narrow column gutters are found, also with line numbers standing in them, as
+  patents have; the line numbers are left out.
+- elpdf: hidden text laid over a scan by OCR software is no longer read as code because
+  of its Courier font.
+- elpdf: accents drawn apart from their letter join it ("ê", not "eˆ").
+- eldoc: Markdown output escapes `[` and `]` only where they would make a link or a
+  checkbox, so references such as "[1]" stay as they are.
+- Benchmarks: elpdf scores 62.3 on olmOCR-bench (was 58.6); columns in reading order
+  65.3 (was 60.3), small text 66.7 (was 60.6), tables 54.5 (was 51.7).
 
 ## [0.1.0] - 2026-12-17
 

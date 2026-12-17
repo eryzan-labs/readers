@@ -211,3 +211,43 @@ fn a_table_printed_sideways_is_read() {
     assert!(md.contains("| Branch | Weekdays | Saturday |"), "{md}");
     assert!(md.contains("| Riverside | 10 to 6 | Closed |"), "{md}");
 }
+
+#[test]
+fn a_crooked_scan_is_read_level() {
+    if !pdfium() {
+        return;
+    }
+    let lines = [
+        "The text layer of a scanned page follows the page as it",
+        "lay on the scanner, so when the page went in a little",
+        "crooked every line of the text runs a little uphill.",
+    ];
+    let text: Vec<Text> = lines
+        .iter()
+        .enumerate()
+        .map(|(i, l)| h(72.0, 700.0 - i as f32 * 14.0, 11.0, l))
+        .collect();
+    let md = elpdf::read(&pdf_tilted(&text, 4.0)).unwrap().to_markdown();
+    assert_eq!(md, format!("{}\n", lines.join(" ")));
+}
+
+#[test]
+fn hidden_text_over_a_scan_is_not_code() {
+    if !pdfium() {
+        return;
+    }
+    let text = vec![
+        h(72.0, 700.0, 11.0, "Courier is the usual face of the hidden"),
+        h(
+            72.0,
+            686.0,
+            11.0,
+            "text that OCR software lays over a scan.",
+        ),
+    ];
+    let md = elpdf::read(&pdf(&[text], None)).unwrap().to_markdown();
+    assert_eq!(
+        md,
+        "Courier is the usual face of the hidden text that OCR software lays over a scan.\n"
+    );
+}

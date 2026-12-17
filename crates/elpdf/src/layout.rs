@@ -1,14 +1,16 @@
 //! Turns the characters of one page into blocks in reading order.
 //!
-//! 1. Characters on the same baseline form a row.
-//! 2. Large gaps and drawn vertical lines split a row into spans (column
-//!    text, table cells).
+//! 1. Characters that go on rightwards in content order form runs, and runs
+//!    on the same baseline form a row.
+//! 2. Large gaps, gutters and drawn vertical lines split a row into spans
+//!    (column text, table cells).
 //! 3. Text inside a grid of drawn lines is a table, read cell by cell.
 //! 4. The rest is cut recursively: at clear column gutters, then at the
 //!    widest horizontal gaps. Runs of rows made of short spans that line up
 //!    in columns are tables; lines wrapped inside their cells join their row.
 //! 5. Lines become paragraphs and list items by spacing, indent and markers.
 
+use crate::accents;
 use crate::grid::Grid;
 use crate::page::{Glyph, GlyphStyle, Page, Rule};
 
@@ -16,7 +18,7 @@ use crate::page::{Glyph, GlyphStyle, Page, Rule};
 const SPLIT_GAP: f32 = 0.9;
 /// A gap wider than this many font sizes is a space between words.
 const WORD_GAP: f32 = 0.18;
-/// Narrowest gutter between columns, in points.
+/// Narrowest gutter between columns, in points, for text of usual size.
 const MIN_GUTTER: f32 = 9.0;
 /// Table cells hold at most this many characters on average.
 const CELL_CHARS: f32 = 25.0;
@@ -138,32 +140,26 @@ pub(crate) fn common_size(sizes: impl Iterator<Item = f32>) -> f32 {
 
 /// The rows of a page, top to bottom, each split into spans left to right.
 pub(crate) fn rows(page: &Page) -> Vec<Vec<Span>> {
-    let mut glyphs: Vec<&Glyph> = page.glyphs.iter().collect();
-    glyphs.sort_by(|a, b| {
-        a.center_y()
-            .total_cmp(&b.center_y())
-            .then(a.x0.total_cmp(&b.x0))
-    });
-
-    // Group characters whose vertical centres are close.
+    // Group runs of characters whose vertical centres are close.
+    let mut runs = runs(page);
+    runs.sort_by(|a, b| a.0.total_cmp(&b.0));
     let mut lines: Vec<(f32, f32, Vec<Glyph>)> = Vec::new();
-    for g in glyphs {
-        let c = g.center_y();
-        let h = g.height();
+    for (c, h, run) in runs {
         let found = lines
             .iter_mut()
             .rev()
             .take(4)
             .find(|(lc, lh, _)| (c - *lc).abs() <= 0.35 * h.min(*lh));
         match found {
-            Some((_, _, members)) => members.push(g.clone()),
-            None => lines.push((c, h, vec![g.clone()])),
+            Some((_, _, members)) => members.extend(run),
+            None => lines.push((c, h, run)),
         }
     }
     lines.sort_by(|a, b| a.0.total_cmp(&b.0));
     let lines = attach_superscripts(lines);
 
     let walls: Vec<&Rule> = page.rules.iter().filter(|r| !r.is_horizontal()).collect();
+    let empty = empty_strips(&lines);
     let mut rows = Vec::new();
     for (_, _, mut members) in lines {
         members.sort_by(|a, b| a.x0.total_cmp(&b.x0));
@@ -173,6 +169,7 @@ pub(crate) fn rows(page: &Page) -> Vec<Vec<Span>> {
         members.dedup_by(|b, a| {
             b.c == a.c && (b.x0 - a.x0).abs() < 0.15 * a.size && b.index.abs_diff(a.index) > 1
         });
+        join_accents(&mut members);
 
         // Pieces of text, each with whether a drawn line stands before it.
         let mut spans: Vec<(Span, bool)> = Vec::new();
@@ -192,7 +189,13 @@ pub(crate) fn rows(page: &Page) -> Vec<Vec<Span>> {
                         && w.top < g.center_y()
                         && w.bottom > g.center_y()
                 });
-                if wall || g.x0 - prev.x1 > SPLIT_GAP * g.size {
+                let gap = g.x0 - prev.x1;
+                // A narrow gutter, with line numbers in it, still parts columns.
+                let gutter = gap > 0.3 * g.size
+                    && empty.iter().any(|&(a, b)| {
+                        a >= prev.x1 - 1.0 && b <= g.x0 + 1.0 && b - a >= 0.3 * g.size
+                    });
+                if wall || gap > SPLIT_GAP * g.size || gutter {
                     spans.extend(Span::from_glyphs(&members[start..i]).map(|s| (s, walled)));
                     start = i;
                     walled = wall;
@@ -223,6 +226,161 @@ pub(crate) fn rows(page: &Page) -> Vec<Vec<Span>> {
         }
     }
     rows
+}
+
+/// Puts accents drawn as marks of their own onto the letter under them.
+fn join_accents(members: &mut Vec<Glyph>) {
+    let mut i = 0;
+    while i < members.len() {
+        let accent = members[i].c;
+        if accents::is_accent(accent) {
+            let mid = (members[i].x0 + members[i].x1) / 2.0;
+            let under = [i.checked_sub(1), Some(i + 1)]
+                .into_iter()
+                .flatten()
+                .filter(|&j| {
+                    members
+                        .get(j)
+                        .is_some_and(|g| g.c.is_alphabetic() && g.x0 <= mid && mid <= g.x1)
+                })
+                .find_map(|j| Some((j, accents::compose(members[j].c, accent)?)));
+            if let Some((j, c)) = under {
+                members[j].c = c;
+                members.remove(i);
+                continue;
+            }
+        }
+        i += 1;
+    }
+}
+
+/// Upright strips, as (left, right), where almost no line of the page has
+/// text and that have a column of text on each side: the gutters between
+/// columns, even narrow ones with line numbers standing in them.
+fn empty_strips(lines: &[(f32, f32, Vec<Glyph>)]) -> Vec<(f32, f32)> {
+    let glyphs = || {
+        lines
+            .iter()
+            .flat_map(|(_, _, members)| members.iter().filter(|g| !g.is_space()))
+    };
+    let right = glyphs().map(|g| g.x1).fold(0.0_f32, f32::max);
+    if lines.len() < 10 || !(1.0..5000.0).contains(&right) {
+        return Vec::new();
+    }
+    let size = common_size(glyphs().map(|g| g.size));
+    let mut cover = vec![0usize; right.ceil() as usize + 1];
+    for (_, _, members) in lines {
+        let mut seen = vec![false; cover.len()];
+        for g in members.iter().filter(|g| !g.is_space()) {
+            let (a, b) = (g.x0.max(0.0).floor() as usize, g.x1.ceil() as usize);
+            seen.iter_mut().take(b).skip(a).for_each(|s| *s = true);
+        }
+        for (c, s) in cover.iter_mut().zip(seen) {
+            *c += s as usize;
+        }
+    }
+
+    // Strips where at most one line in twenty has text.
+    let quiet = lines.len() / 20;
+    let mut strips: Vec<(usize, usize)> = Vec::new();
+    let mut start = None;
+    for (x, &c) in cover.iter().enumerate() {
+        match (c <= quiet, start) {
+            (true, None) => start = Some(x),
+            (false, Some(a)) => {
+                strips.push((a, x));
+                start = None;
+            }
+            _ => {}
+        }
+    }
+    // Strips with only sparse text between them, such as line numbers, make
+    // one gutter.
+    let sparse = lines.len() / 4;
+    let mut groups: Vec<(usize, usize)> = Vec::new();
+    for &(a, b) in &strips {
+        match groups.last_mut() {
+            Some(g) if cover[g.1..a].iter().all(|&c| c <= sparse) => g.1 = b,
+            _ => groups.push((a, b)),
+        }
+    }
+    let first = cover.iter().position(|&c| c > quiet).unwrap_or(0);
+    let last = cover.iter().rposition(|&c| c > quiet).unwrap_or(0);
+    let wide = |&(a, b): &(usize, usize)| (b - a) as f32 >= 0.8 * size;
+    let column = 6.0 * size;
+    let gutters: Vec<(usize, usize)> = groups
+        .iter()
+        .filter(|&&(a, b)| {
+            let left = groups
+                .iter()
+                .filter(|g| wide(g) && g.1 <= a)
+                .map(|g| g.1)
+                .max();
+            let right = groups
+                .iter()
+                .filter(|g| wide(g) && g.0 >= b)
+                .map(|g| g.0)
+                .min();
+            (a as f32 - left.unwrap_or(first) as f32) >= column
+                && (right.unwrap_or(last) as f32 - b as f32) >= column
+        })
+        .copied()
+        .collect();
+    strips
+        .into_iter()
+        .filter(|&(a, b)| gutters.iter().any(|g| g.0 <= a && b <= g.1))
+        .map(|(a, b)| (a as f32, b as f32))
+        .collect()
+}
+
+/// Characters split into runs that go on rightwards in content order at
+/// about the same height, each with its middle height and its character
+/// height. A run is placed on a row as a whole, so a line that slopes a
+/// little, as the text of a crooked scan does, is not split between rows.
+fn runs(page: &Page) -> Vec<(f32, f32, Vec<Glyph>)> {
+    let mut glyphs: Vec<&Glyph> = page.glyphs.iter().collect();
+    glyphs.sort_by_key(|g| g.index);
+    let mut runs: Vec<Vec<Glyph>> = Vec::new();
+    let mut last: Option<&Glyph> = None;
+    for g in glyphs {
+        // A space only marks a word break; it goes on a run it lines up with.
+        let goes_on = last.is_some_and(|p| {
+            (g.center_y() - p.center_y()).abs() <= 0.35 * g.height().min(p.height())
+                && (g.is_space() || g.x0 >= p.x0 && g.x0 - p.x1 < SPLIT_GAP * g.size)
+        });
+        match runs.last_mut() {
+            Some(run) if goes_on => run.push(g.clone()),
+            _ => runs.push(vec![g.clone()]),
+        }
+        if !g.is_space() {
+            last = Some(g);
+        }
+    }
+    runs.into_iter()
+        .map(|run| {
+            let mut middles: Vec<f32> = run
+                .iter()
+                .filter(|g| !g.is_space())
+                .map(Glyph::center_y)
+                .collect();
+            let mut heights: Vec<f32> = run
+                .iter()
+                .filter(|g| !g.is_space())
+                .map(Glyph::height)
+                .collect();
+            middles.sort_by(f32::total_cmp);
+            heights.sort_by(f32::total_cmp);
+            let middle = middles
+                .get(middles.len() / 2)
+                .copied()
+                .unwrap_or_else(|| run[0].center_y());
+            let height = heights
+                .get(heights.len() / 2)
+                .copied()
+                .unwrap_or_else(|| run[0].height());
+            (middle, height, run)
+        })
+        .collect()
 }
 
 /// A list marker at the start of a line.
@@ -803,17 +961,33 @@ fn same_row(a: &Span, b: &Span) -> bool {
 /// lines of text, not just short cells, on each side. Returns span indexes
 /// per column.
 fn split_columns(spans: &[Span]) -> Option<Vec<Vec<usize>>> {
-    let mut order: Vec<usize> = (0..spans.len()).collect();
+    // Line numbers standing in a gutter, as patents print them, leave it a
+    // gutter.
+    let mut order: Vec<usize> = (0..spans.len())
+        .filter(|&i| !line_number(&spans[i]))
+        .collect();
+    if order.len() < 2 {
+        return None;
+    }
     order.sort_by(|a, b| spans[*a].x0.total_cmp(&spans[*b].x0));
 
-    let mut cuts = Vec::new();
+    // Gutters as (left edge, right edge). Small print has narrow ones.
+    let size = common_size(order.iter().map(|&i| spans[i].size));
+    let min_gutter = MIN_GUTTER.min(0.6 * size);
+    let mut gutters = Vec::new();
     let mut reach = spans[order[0]].x1;
     for &i in &order[1..] {
-        if spans[i].x0 - reach >= MIN_GUTTER {
-            cuts.push((reach + spans[i].x0) / 2.0);
+        if spans[i].x0 - reach >= min_gutter {
+            gutters.push((reach, spans[i].x0));
         }
         reach = reach.max(spans[i].x1);
     }
+    // Narrow gaps count only where there is no wide one, so labels standing
+    // apart from their text, as in a numbered reference list, stay with it.
+    if gutters.iter().any(|(a, b)| b - a >= MIN_GUTTER) {
+        gutters.retain(|(a, b)| b - a >= MIN_GUTTER);
+    }
+    let cuts: Vec<f32> = gutters.iter().map(|(a, b)| (a + b) / 2.0).collect();
     let rows = |pred: &dyn Fn(&Span) -> bool, long: bool| {
         let mut tops: Vec<i32> = spans
             .iter()
@@ -826,6 +1000,7 @@ fn split_columns(spans: &[Span]) -> Option<Vec<Vec<usize>>> {
     };
     // Keep gutters with real columns of text on both sides.
     let mut kept: Vec<f32> = Vec::new();
+    let mut kept_gutters = Vec::new();
     for (k, cut) in cuts.iter().enumerate() {
         let before = kept.last().copied().unwrap_or(f32::MIN);
         let after = cuts.get(k + 1).copied().unwrap_or(f32::MAX);
@@ -838,6 +1013,7 @@ fn split_columns(spans: &[Span]) -> Option<Vec<Vec<usize>>> {
             && !table_across(spans, *cut)
         {
             kept.push(*cut);
+            kept_gutters.push(gutters[k]);
         }
     }
     if kept.is_empty() {
@@ -845,9 +1021,22 @@ fn split_columns(spans: &[Span]) -> Option<Vec<Vec<usize>>> {
     }
     let mut columns = vec![Vec::new(); kept.len() + 1];
     for (i, s) in spans.iter().enumerate() {
+        // Line numbers in a gutter are left out, like page numbers.
+        let in_gutter = kept_gutters
+            .iter()
+            .any(|&(a, b)| s.x0 >= a - 1.0 && s.x1 <= b + 1.0);
+        if line_number(s) && in_gutter {
+            continue;
+        }
         columns[kept.iter().filter(|c| **c < s.x0).count()].push(i);
     }
     Some(columns)
+}
+
+/// A number of at most three digits standing alone, such as a line number.
+fn line_number(span: &Span) -> bool {
+    let text = span.text();
+    (1..=3).contains(&text.len()) && text.bytes().all(|b| b.is_ascii_digit())
 }
 
 /// True when most rows with text on both sides of a gutter look like table
@@ -1019,6 +1208,12 @@ fn attach_superscripts(lines: Vec<(f32, f32, Vec<Glyph>)>) -> Vec<(f32, f32, Vec
         let bottom = members.iter().map(|g| g.bottom).fold(f32::MIN, f32::max);
         (top, bottom)
     };
+    // Raised marks are few next to the text they sit in; a whole line of
+    // smaller text is a line of its own.
+    let few = |small: &[Glyph], line: &[Glyph]| {
+        let count = |members: &[Glyph]| members.iter().filter(|g| !g.is_space()).count();
+        2 * count(small) < count(line)
+    };
     let mut out: Vec<(f32, f32, Vec<Glyph>)> = Vec::new();
     let mut pending: Option<(f32, f32, Vec<Glyph>)> = None;
     for line in lines {
@@ -1026,7 +1221,8 @@ fn attach_superscripts(lines: Vec<(f32, f32, Vec<Glyph>)>) -> Vec<(f32, f32, Vec
         if let Some(small) = pending.take() {
             let (st, sb) = extent(&small.2);
             let (lt, lb) = extent(&line.2);
-            if size(&small.2) < 0.8 * size(&line.2) && sb > lt && st < lb {
+            if size(&small.2) < 0.8 * size(&line.2) && sb > lt && st < lb && few(&small.2, &line.2)
+            {
                 let mut line = line;
                 line.2.extend(small.2);
                 out.push(line);
@@ -1038,7 +1234,7 @@ fn attach_superscripts(lines: Vec<(f32, f32, Vec<Glyph>)>) -> Vec<(f32, f32, Vec
         if let Some(prev) = out.last_mut() {
             let (pt, pb) = extent(&prev.2);
             let (lt, lb) = extent(&line.2);
-            if small_size < 0.8 * size(&prev.2) && lt < pb && lb > pt {
+            if small_size < 0.8 * size(&prev.2) && lt < pb && lb > pt && few(&line.2, &prev.2) {
                 prev.2.extend(line.2);
                 continue;
             }
@@ -1269,6 +1465,101 @@ mod tests {
 
     fn read(lines: Vec<Vec<Glyph>>) -> Vec<String> {
         texts(&blocks(rows(&page(1, lines)), &[]).0)
+    }
+
+    #[test]
+    fn line_numbers_in_a_narrow_gutter_are_left_out() {
+        let mut lines = Vec::new();
+        for i in 0..12 {
+            let top = 100.0 + i as f32 * 12.0;
+            // Each left line is 40 characters, ending at x = 272; word
+            // breaks fall in different places on each line, as in prose.
+            let left = format!(
+                "Left{:02} {} {}",
+                i + 1,
+                "a".repeat(10 + i),
+                "b".repeat(22 - i)
+            );
+            lines.push(plain(72.0, top, 10.0, &left));
+            if i % 5 == 4 {
+                lines.push(plain(276.0, top, 10.0, &format!("{}", i + 1)));
+            }
+            let right = format!(
+                "Right{:02} {} {}",
+                i + 1,
+                "c".repeat(5 + i),
+                "d".repeat(16 - i)
+            );
+            lines.push(plain(290.0, top, 10.0, &right));
+        }
+        // Content order: line by line, left to right.
+        for (i, g) in lines.iter_mut().flatten().enumerate() {
+            g.index = i;
+        }
+        let blocks = read(lines);
+        assert_eq!(blocks.len(), 2, "{blocks:?}");
+        assert!(blocks[0].starts_with("Left01 "), "{blocks:?}");
+        assert!(blocks[0].contains(" / Left12 "), "{blocks:?}");
+        assert!(blocks[1].starts_with("Right01 "), "{blocks:?}");
+        assert!(
+            !blocks
+                .iter()
+                .any(|b| b.contains(" 5 ") || b.contains(" 10 ")),
+            "{blocks:?}"
+        );
+    }
+
+    #[test]
+    fn a_sloping_line_stays_whole() {
+        // Two lines that each rise 7 points from start to end, as the text
+        // of a crooked scan does, 9 points apart.
+        let line = |top: f32, start: usize, text: &str| -> Vec<Glyph> {
+            text.chars()
+                .enumerate()
+                .map(|(i, c)| Glyph {
+                    c,
+                    index: start + i,
+                    x0: 72.0 + i as f32 * 5.0,
+                    x1: 77.0 + i as f32 * 5.0,
+                    top: top + i as f32 * 0.25,
+                    bottom: top + i as f32 * 0.25 + 12.0,
+                    size: 10.0,
+                    style: GlyphStyle::default(),
+                })
+                .collect()
+        };
+        let r = rows(&page(
+            1,
+            vec![
+                line(100.0, 0, "The first line slopes up as it goes"),
+                line(109.0, 100, "and so does the second line below"),
+            ],
+        ));
+        let texts: Vec<String> = r.iter().map(|row| row[0].text()).collect();
+        assert_eq!(
+            texts,
+            vec![
+                "The first line slopes up as it goes",
+                "and so does the second line below"
+            ]
+        );
+    }
+
+    #[test]
+    fn an_accent_drawn_apart_joins_its_letter() {
+        let mut glyphs = plain(72.0, 100.0, 10.0, "Geociencias");
+        // A circumflex drawn over the "e" (x 97 to 102), after it in content.
+        let mut accent = glyphs[5].clone();
+        accent.c = 'ˆ';
+        accent.index = glyphs[5].index;
+        accent.x0 = 98.0;
+        accent.x1 = 101.0;
+        glyphs.insert(6, accent);
+        for (i, g) in glyphs.iter_mut().enumerate() {
+            g.index = i;
+        }
+        let r = rows(&page(1, vec![glyphs]));
+        assert_eq!(r[0][0].text(), "Geociências");
     }
 
     #[test]

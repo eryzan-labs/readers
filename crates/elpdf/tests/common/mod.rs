@@ -11,6 +11,8 @@ pub struct Text<'a> {
     pub y: f32,
     pub size: f32,
     pub bold: bool,
+    /// Invisible Courier text, as OCR software lays over a scan.
+    pub hidden: bool,
     pub text: &'a str,
 }
 
@@ -20,7 +22,16 @@ pub fn t(x: f32, y: f32, size: f32, text: &str) -> Text<'_> {
         y,
         size,
         bold: false,
+        hidden: false,
         text,
+    }
+}
+
+/// Invisible Courier text, as OCR software lays over a scan.
+pub fn h(x: f32, y: f32, size: f32, text: &str) -> Text<'_> {
+    Text {
+        hidden: true,
+        ..t(x, y, size, text)
     }
 }
 
@@ -30,6 +41,7 @@ pub fn b(x: f32, y: f32, size: f32, text: &str) -> Text<'_> {
         y,
         size,
         bold: true,
+        hidden: false,
         text,
     }
 }
@@ -62,21 +74,35 @@ pub fn pdf(pages: &[Vec<Text>], title: Option<&str>) -> Vec<u8> {
 /// Like `pdf`, with straight lines drawn on each page, each given as
 /// `[x0, y0, x1, y1]` from the bottom left.
 pub fn pdf_with_lines(pages: &[(&[Text], &[[f32; 4]])], title: Option<&str>) -> Vec<u8> {
-    build(pages, title, false)
+    build(pages, title, None)
 }
 
 /// A one-page PDF whose content is laid out on a landscape page (792 by
 /// 612 points) and printed sideways on a portrait page, reading upwards.
 pub fn pdf_sideways(page: &[Text]) -> Vec<u8> {
-    build(&[(page, &[][..])], None, true)
+    build(&[(page, &[][..])], None, Some("0 1 -1 0 612 0"))
 }
 
-fn build(pages: &[(&[Text], &[[f32; 4]])], title: Option<&str>, sideways: bool) -> Vec<u8> {
+/// A page whose content is turned by a few degrees about its centre, as on
+/// a crooked scan.
+pub fn pdf_tilted(page: &[Text], degrees: f32) -> Vec<u8> {
+    let (sin, cos) = degrees.to_radians().sin_cos();
+    let (cx, cy) = (306.0, 396.0);
+    let matrix = format!(
+        "{cos} {sin} {} {cos} {} {}",
+        -sin,
+        cx - cx * cos + cy * sin,
+        cy - cx * sin - cy * cos
+    );
+    build(&[(page, &[][..])], None, Some(&matrix))
+}
+
+fn build(pages: &[(&[Text], &[[f32; 4]])], title: Option<&str>, matrix: Option<&str>) -> Vec<u8> {
     let mut objects: Vec<String> = Vec::new();
-    // 1 catalog, 2 pages, 3 regular font, 4 bold font, 5 info, then a page
-    // and its content for each page.
+    // 1 catalog, 2 pages, 3 regular font, 4 bold font, 5 info, 6 Courier,
+    // then a page and its content for each page.
     let kids: Vec<String> = (0..pages.len())
-        .map(|i| format!("{} 0 R", 6 + i * 2))
+        .map(|i| format!("{} 0 R", 7 + i * 2))
         .collect();
     objects.push("<< /Type /Catalog /Pages 2 0 R >>".into());
     objects.push(format!(
@@ -98,6 +124,9 @@ fn build(pages: &[(&[Text], &[[f32; 4]])], title: Option<&str>, sideways: bool) 
         ),
         None => "<< >>".into(),
     });
+    objects.push(
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>".into(),
+    );
     for (i, (page, lines)) in pages.iter().enumerate() {
         let drawn: String = lines
             .iter()
@@ -107,8 +136,15 @@ fn build(pages: &[(&[Text], &[[f32; 4]])], title: Option<&str>, sideways: bool) 
             .iter()
             .map(|t| {
                 format!(
-                    "BT /{} {} Tf {} {} Td ({}) Tj ET\n",
-                    if t.bold { "F2" } else { "F1" },
+                    "BT {}/{} {} Tf {} {} Td ({}) Tj ET\n",
+                    if t.hidden { "3 Tr " } else { "" },
+                    if t.hidden {
+                        "F3"
+                    } else if t.bold {
+                        "F2"
+                    } else {
+                        "F1"
+                    },
                     t.size,
                     t.x,
                     t.y,
@@ -117,15 +153,14 @@ fn build(pages: &[(&[Text], &[[f32; 4]])], title: Option<&str>, sideways: bool) 
             })
             .collect::<String>()
             + &drawn;
-        let content = if sideways {
-            format!("q 0 1 -1 0 612 0 cm\n{content}Q\n")
-        } else {
-            content
+        let content = match matrix {
+            Some(m) => format!("q {m} cm\n{content}Q\n"),
+            None => content,
         };
         objects.push(format!(
             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
-             /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents {} 0 R >>",
-            7 + i * 2
+             /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 6 0 R >> >> /Contents {} 0 R >>",
+            8 + i * 2
         ));
         objects.push(format!(
             "<< /Length {} >>\nstream\n{}endstream",

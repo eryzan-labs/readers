@@ -61,7 +61,8 @@ elpdf --pdfium ./libpdfium.so report.pdf
 **Reading order.** Characters are grouped into lines and words by position, and the page
 is split recursively: at clear gutters between columns of text, which are read one after
 the other, and at the widest gaps between blocks, so titles, columns and footnotes keep
-their place. A sentence that runs from
+their place. A narrow gutter counts too, with line numbers standing in it as patents
+print them; the line numbers are left out. A sentence that runs from
 the foot of one column to the top of the next, or onto the next page, stays one
 paragraph. Words hyphenated at line ends are mended.
 
@@ -76,15 +77,17 @@ words spread out, does not count. Header and cell text wrapped onto more lines s
 its row, and a dash in an empty cell stays in its column.
 Bold,
 italic and monospaced text is kept inline, and blocks set entirely in a monospaced font
-become code.
+become code; hidden text laid over a scan by OCR software is plain text, whatever its
+font.
 
 **Clean-up.** Page numbers, lines repeated at the top or bottom of most pages, and lines
 in small type set apart at the top or bottom edge are left out; footnotes stay (keep
 everything with `headers_footers`). Hyphens at line ends are kept or mended. Superscript citation numbers stay in their
-sentence. Ligatures such as "fi" and "tt" are read as their letters. Each page is read in the
+sentence. Ligatures such as "fi" and "tt" are read as their letters, and accents drawn
+apart from their letter, as TeX output often has them, join it ("ê", not "eˆ"). Each page is read in the
 direction most of its text runs, so a page shown rotated, or a table printed sideways,
-reads like any other; text running another way, such as labels along a chart axis, is
-left out.
+reads like any other. The text of a crooked scan is set straight first, so its lines stay
+whole. Text running another way, such as labels along a chart axis, is left out.
 
 **Flags.** A page that is mostly a picture with little or no text is flagged `scanned`, so
 it can be sent to OCR. A page with three or more columns, or much text running
@@ -99,14 +102,14 @@ categories with a text layer; the others are scans and LaTeX maths):
 
 | Category | elpdf | PyMuPDF 2.2 | pypdf 7.3 | pdfplumber 0.11 |
 |---|---|---|---|---|
-| Headers and footers left out | 62.8 | 39.3 | 39.6 | 42.2 |
-| Columns in reading order | 60.7 | 55.4 | 54.6 | 10.0 |
-| Small text read | 60.6 | 49.1 | 47.3 | 7.7 |
-| Table cells next to the right neighbours | 53.7 | 0.1 | 0.1 | 0.1 |
-| **Average** | **59.5** | **36.0** | **35.4** | **15.0** |
+| Headers and footers left out | 62.5 | 39.3 | 39.6 | 42.2 |
+| Columns in reading order | 65.3 | 55.4 | 54.6 | 10.0 |
+| Small text read | 66.7 | 49.1 | 47.3 | 7.7 |
+| Table cells next to the right neighbours | 54.5 | 0.1 | 0.1 | 0.1 |
+| **Average** | **62.3** | **36.0** | **35.4** | **15.0** |
 
 The rules were tuned on half of the pages; on the other half, held back, elpdf went from
-38.8 to 55.7.
+38.8 to 58.2.
 
 Also checked on documents written with python-docx and turned into PDFs by LibreOffice: every
 expected heading, list, nested item, table row and column is found in the right form,

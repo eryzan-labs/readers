@@ -22,6 +22,7 @@
 //! # Ok::<(), elpdf::Error>(())
 //! ```
 
+mod accents;
 mod build;
 mod grid;
 mod layout;
