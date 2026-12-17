@@ -23,8 +23,10 @@ let sheet = eloffice::read_file_with("budget.xlsx", &options)?;
 
 ## Command line
 
+Download the command for your system from the [releases page](https://github.com/eryzan-labs/readers/releases/latest), or build it:
+
 ```bash
-cargo install eloffice
+cargo install --git https://github.com/eryzan-labs/readers eloffice
 ```
 
 ```bash

@@ -5,6 +5,9 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- Releases include ready-to-run commands for Linux, macOS and Windows on x86-64 and ARM,
+  with PDFium bundled for elpdf and SHA-256 checksums.
+
 ## [0.2.0] - 2026-12-17
 
 Better tables, rotated pages and reading order in elpdf.

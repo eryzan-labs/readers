@@ -13,7 +13,9 @@ do not line up.
 ## PDFium
 
 elpdf reads PDFs with [PDFium](https://pdfium.googlesource.com/pdfium/), the PDF engine
-of Chromium, which it loads at run time. Download the library for your system from
+of Chromium, which it loads at run time. The downloads on the
+[releases page](https://github.com/eryzan-labs/readers/releases/latest) include it, next
+to the command. To use your own, download the library for your system from
 [pdfium-binaries](https://github.com/bblanchon/pdfium-binaries/releases) (for example
 `pdfium-mac-arm64.tgz` or `pdfium-linux-x64.tgz`) and either:
 
@@ -37,8 +39,10 @@ let first_pages = elpdf::read_file_with("locked.pdf", &options)?;
 
 ## Command line
 
+Download the command for your system from the [releases page](https://github.com/eryzan-labs/readers/releases/latest), or build it:
+
 ```bash
-cargo install elpdf
+cargo install --git https://github.com/eryzan-labs/readers elpdf
 ```
 
 ```bash

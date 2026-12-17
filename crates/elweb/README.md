@@ -28,8 +28,10 @@ cargo run -p elweb --example show -- page.html https://example.com/blog/post
 
 ## Command line
 
+Download the command for your system from the [releases page](https://github.com/eryzan-labs/readers/releases/latest), or build it:
+
 ```bash
-cargo install elweb
+cargo install --git https://github.com/eryzan-labs/readers elweb
 ```
 
 ```bash

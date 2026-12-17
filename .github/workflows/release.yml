@@ -1,0 +1,86 @@
+name: Release
+
+# Builds the commands for each platform and attaches them to a GitHub release.
+# Runs when a release is published, or by hand for an existing release.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build, such as v0.2.0"
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  TAG: ${{ github.event.release.tag_name || inputs.tag }}
+  PDFIUM: chromium/8206
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: x86_64-unknown-linux-gnu,  os: ubuntu-22.04,     pdfium: linux-x64,   test: true }
+          - { target: aarch64-unknown-linux-gnu, os: ubuntu-22.04-arm, pdfium: linux-arm64, test: true }
+          - { target: aarch64-apple-darwin,      os: macos-15,         pdfium: mac-arm64,   test: true }
+          - { target: x86_64-apple-darwin,       os: macos-15,         pdfium: mac-x64,     test: false }
+          - { target: x86_64-pc-windows-msvc,    os: windows-latest,   pdfium: win-x64,     test: true }
+          - { target: aarch64-pc-windows-msvc,   os: windows-11-arm,   pdfium: win-arm64,   test: true }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.TAG }}
+      # The packaging scripts come from this workflow's commit, so older tags can
+      # be built too.
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .release-tools
+          sparse-checkout: .github/scripts
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: Build
+        run: cargo build --release --locked --target ${{ matrix.target }} -p elweb -p eloffice -p elpdf
+      - name: Get PDFium
+        run: |
+          mkdir -p "$RUNNER_TEMP/pdfium"
+          curl -sSfL "https://github.com/bblanchon/pdfium-binaries/releases/download/$PDFIUM/pdfium-${{ matrix.pdfium }}.tgz" \
+            | tar -xz -C "$RUNNER_TEMP/pdfium"
+      - name: Package
+        run: |
+          mkdir -p dist
+          archive=$(.release-tools/.github/scripts/package.sh "${TAG#v}" ${{ matrix.target }} "$RUNNER_TEMP/pdfium" dist)
+          echo "ARCHIVE=$archive" >> "$GITHUB_ENV"
+      - name: Check the archive
+        if: matrix.test
+        run: .release-tools/.github/scripts/smoke.sh "$ARCHIVE"
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" "$ARCHIVE" --clobber
+
+  checksums:
+    needs: build
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Attach checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir dist && cd dist
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "readers-*"
+          sha256sum readers-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          gh release upload "$TAG" SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --clobber

@@ -12,6 +12,22 @@ into clean, structured text for AI, search and data tools.
 | [`eloffice`](crates/eloffice) | Word, Excel and PowerPoint files, as a library and a command | Ready for review |
 | [`elpdf`](crates/elpdf) | PDFs in reading order, with hard pages flagged, as a library and a command | Ready for review |
 
+## Download
+
+The commands `elweb`, `eloffice` and `elpdf` are ready to run for Linux, macOS and
+Windows (x86-64 and ARM) on the [releases page](https://github.com/eryzan-labs/readers/releases/latest). Each download holds all three
+commands and the PDFium library elpdf needs; keep them in the same folder.
+
+```bash
+tar -xzf readers-0.2.0-aarch64-apple-darwin.tar.gz
+cd readers-0.2.0-aarch64-apple-darwin
+./elpdf report.pdf > report.md
+```
+
+On macOS, files downloaded with a browser are blocked until you allow them; run
+`xattr -dr com.apple.quarantine readers-*` on the unpacked folder first. Each release
+lists the SHA-256 checksums of its files in `SHA256SUMS.txt`.
+
 ## Build from source
 
 ```bash
