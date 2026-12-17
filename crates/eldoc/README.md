@@ -56,7 +56,7 @@ Refunds above 50,000 need approval from finance.
 | `json` | yes | `to_json` and `from_json` (uses `serde_json`) |
 | `serde` | with `json` | `Serialize` and `Deserialize` for every type |
 
-To use eldoc without any dependencies: `eldoc = { version = "0.1", default-features = false }`.
+To use eldoc without any dependencies: `eldoc = { version = "0.2", default-features = false }`.
 
 ## License
 

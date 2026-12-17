@@ -12,7 +12,7 @@ repository.workspace = true
 authors.workspace = true
 
 [dependencies]
-eldoc = { version = "0.1.0", path = "../eldoc" }
+eldoc = { version = "0.2.0", path = "../eldoc" }
 quick-xml = "0.42.0"
 zip = { version = "9.7.3", default-features = false, features = ["deflate"] }
 

@@ -5,6 +5,10 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-17
+
+Better tables, rotated pages and reading order in elpdf.
+
 - elpdf: pages are read in the direction most of their text runs, so pages shown
   rotated and tables printed sideways are read instead of left out.
 - elpdf: Type 3 fonts that report a size near zero are read at the size of their glyphs.
@@ -77,5 +81,6 @@ First release.
 - Benchmarks (`bench/`): F1 0.965 on the Article Extraction Benchmark and 0.902 on the
   trafilatura evaluation set, at about 1.3 ms per page.
 
-[Unreleased]: https://github.com/eryzan-labs/readers/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/eryzan-labs/readers/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/eryzan-labs/readers/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/eryzan-labs/readers/releases/tag/v0.1.0
