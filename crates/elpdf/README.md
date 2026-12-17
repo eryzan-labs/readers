@@ -70,8 +70,10 @@ lines at body size are the lowest level. Lines starting with bullets, numbers, l
 roman numerals become lists, nested by indent; a numbered line in heading-sized type
 stays a heading. Tables drawn with lines are read from their grid: text that wraps
 inside a cell stays in that cell, and a cell with no line between it and the next row or
-column becomes a merged cell. Tables without lines are found from rows of short pieces
-of text that line up in columns; justified text, whose words spread out, does not count.
+column becomes a merged cell. Tables without lines, or with lines only across them, are
+found from rows of short pieces of text that line up in columns; justified text, whose
+words spread out, does not count. Header and cell text wrapped onto more lines stays in
+its row, and a dash in an empty cell stays in its column.
 Bold,
 italic and monospaced text is kept inline, and blocks set entirely in a monospaced font
 become code.
@@ -79,12 +81,14 @@ become code.
 **Clean-up.** Page numbers, lines repeated at the top or bottom of most pages, and lines
 in small type set apart at the top or bottom edge are left out; footnotes stay (keep
 everything with `headers_footers`). Hyphens at line ends are kept or mended. Superscript citation numbers stay in their
-sentence. Ligatures such as "fi" and "tt" are read as their letters. Rotated text, such as
-labels along a chart axis, is left out.
+sentence. Ligatures such as "fi" and "tt" are read as their letters. Each page is read in the
+direction most of its text runs, so a page shown rotated, or a table printed sideways,
+reads like any other; text running another way, such as labels along a chart axis, is
+left out.
 
 **Flags.** A page that is mostly a picture with little or no text is flagged `scanned`, so
-it can be sent to OCR. A page with three or more columns, or mostly rotated text, is
-flagged `complex_layout`. A table whose rows have different numbers of cells is flagged
+it can be sent to OCR. A page with three or more columns, or much text running
+another way than the rest, is flagged `complex_layout`. A table whose rows have different numbers of cells is flagged
 `broken_table`.
 
 ## Quality and speed
@@ -95,14 +99,14 @@ categories with a text layer; the others are scans and LaTeX maths):
 
 | Category | elpdf | PyMuPDF 2.2 | pypdf 7.3 | pdfplumber 0.11 |
 |---|---|---|---|---|
-| Headers and footers left out | 61.8 | 39.3 | 39.6 | 42.2 |
-| Columns in reading order | 60.3 | 55.4 | 54.6 | 10.0 |
+| Headers and footers left out | 62.8 | 39.3 | 39.6 | 42.2 |
+| Columns in reading order | 60.7 | 55.4 | 54.6 | 10.0 |
 | Small text read | 60.6 | 49.1 | 47.3 | 7.7 |
-| Table cells next to the right neighbours | 51.7 | 0.1 | 0.1 | 0.1 |
-| **Average** | **58.6** | **36.0** | **35.4** | **15.0** |
+| Table cells next to the right neighbours | 53.7 | 0.1 | 0.1 | 0.1 |
+| **Average** | **59.5** | **36.0** | **35.4** | **15.0** |
 
 The rules were tuned on half of the pages; on the other half, held back, elpdf went from
-38.8 to 54.8.
+38.8 to 55.7.
 
 Also checked on documents written with python-docx and turned into PDFs by LibreOffice: every
 expected heading, list, nested item, table row and column is found in the right form,

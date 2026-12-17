@@ -176,3 +176,38 @@ fn ruled_table_with_wrapped_and_merged_cells() {
     );
     assert!(md.contains("<tr><td>Straightened</td></tr>"), "{md}");
 }
+
+#[test]
+fn a_table_printed_sideways_is_read() {
+    if !pdfium() {
+        return;
+    }
+    let mut text = vec![t(
+        72.0,
+        560.0,
+        11.0,
+        "Opening hours of the branch libraries in the city.",
+    )];
+    for (i, (a, b, c)) in [
+        ("Branch", "Weekdays", "Saturday"),
+        ("Central", "9 to 8", "10 to 4"),
+        ("Riverside", "10 to 6", "Closed"),
+        ("Hilltop", "9 to 5", "9 to 1"),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let y = 520.0 - i as f32 * 18.0;
+        text.push(t(72.0, y, 10.0, a));
+        text.push(t(300.0, y, 10.0, b));
+        text.push(t(500.0, y, 10.0, c));
+    }
+    let doc = elpdf::read(&pdf_sideways(&text)).unwrap();
+    let md = doc.to_markdown();
+    assert!(
+        md.starts_with("Opening hours of the branch libraries in the city."),
+        "{md}"
+    );
+    assert!(md.contains("| Branch | Weekdays | Saturday |"), "{md}");
+    assert!(md.contains("| Riverside | 10 to 6 | Closed |"), "{md}");
+}

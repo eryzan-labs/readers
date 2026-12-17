@@ -5,6 +5,14 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- elpdf: pages are read in the direction most of their text runs, so pages shown
+  rotated and tables printed sideways are read instead of left out.
+- elpdf: Type 3 fonts that report a size near zero are read at the size of their glyphs.
+- elpdf: in tables without lines, header and cell text wrapped onto more lines stays in
+  its row; a row with one long cell no longer splits the table; a dash in an empty cell
+  stays in its own column.
+- Benchmarks: elpdf scores 59.5 on olmOCR-bench (was 58.6); tables 53.7 (was 51.7).
+
 ## [0.1.0] - 2026-12-17
 
 First release.

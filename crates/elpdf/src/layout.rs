@@ -6,7 +6,7 @@
 //! 3. Text inside a grid of drawn lines is a table, read cell by cell.
 //! 4. The rest is cut recursively: at clear column gutters, then at the
 //!    widest horizontal gaps. Runs of rows made of short spans that line up
-//!    in columns are tables.
+//!    in columns are tables; lines wrapped inside their cells join their row.
 //! 5. Lines become paragraphs and list items by spacing, indent and markers.
 
 use crate::grid::Grid;
@@ -203,12 +203,15 @@ pub(crate) fn rows(page: &Page) -> Vec<Vec<Span>> {
         spans.extend(Span::from_glyphs(&members[start..]).map(|s| (s, walled)));
 
         // A bullet or number standing apart belongs to the text after it,
-        // unless a drawn line parts them.
+        // unless a drawn line parts them or it stands too far off, as a
+        // dash in an empty table cell does.
         let mut merged: Vec<Span> = Vec::new();
         for (span, walled) in spans {
             match merged.last_mut() {
                 Some(prev)
-                    if !walled && marker(&prev.text()).is_some_and(|m| m.rest.is_empty()) =>
+                    if !walled
+                        && span.x0 - prev.x1 <= 4.0 * span.size
+                        && marker(&prev.text()).is_some_and(|m| m.rest.is_empty()) =>
                 {
                     prev.absorb(span)
                 }
@@ -580,6 +583,43 @@ fn is_tabular(row: &[Span]) -> bool {
     average <= CELL_CHARS && chars.iter().all(|c| *c <= 60)
 }
 
+/// True when `row` holds only short lines set tight under text of the row
+/// above, each under one piece of it, as when cells wrap onto a second line.
+fn wraps(above: &[Span], row: &[Span]) -> bool {
+    let bottom = above.iter().map(|s| s.bottom).fold(f32::MIN, f32::max);
+    let top = row.iter().map(|s| s.top).fold(f32::MAX, f32::min);
+    let height = row.iter().map(|s| s.bottom - s.top).fold(0.0, f32::max);
+    !row.is_empty()
+        && placeholder(&row[0]).is_none()
+        && top - bottom <= 0.3 * height
+        && row.iter().all(|s| {
+            s.chars() <= 40 && above.iter().filter(|a| s.x0 < a.x1 && s.x1 > a.x0).count() == 1
+        })
+}
+
+/// True when a row has two or more pieces, each starting in a different
+/// one of `columns`, and all but its longest are short like cells.
+fn in_columns(row: &[Span], columns: &[(f32, f32)]) -> bool {
+    let mut chars: Vec<usize> = row.iter().map(Span::chars).collect();
+    chars.sort_unstable();
+    chars.pop();
+    let mut used = Vec::new();
+    row.len() >= 2
+        && chars.iter().all(|c| *c as f32 <= CELL_CHARS)
+        && row.iter().all(|s| {
+            let found = columns
+                .iter()
+                .position(|c| s.x0 >= c.0 - 0.5 * s.size && s.x0 < c.1);
+            match found {
+                Some(c) if !used.contains(&c) => {
+                    used.push(c);
+                    true
+                }
+                _ => false,
+            }
+        })
+}
+
 /// True when two rows are near enough to belong to one table.
 fn close(a: &[Span], b: &[Span]) -> bool {
     let a_bottom = a.iter().map(|s| s.bottom).fold(f32::MIN, f32::max);
@@ -646,8 +686,23 @@ fn rows_of<'a>(spans: impl IntoIterator<Item = &'a Span>) -> Vec<Vec<Span>> {
 
 fn is_table_region(spans: &[Span]) -> bool {
     let rows = rows_of(spans);
-    let tabular = rows.iter().filter(|r| is_tabular(r)).count();
-    rows.len() >= 3 && tabular * 10 >= rows.len() * 7 && table_columns(&rows).is_some()
+    // Wrapped cell lines keep a table whole but do not make one.
+    let own = rows.iter().filter(|r| is_tabular(r)).count();
+    let wrapped = tabular_rows(&rows).into_iter().filter(|t| *t).count() - own;
+    let counted = rows.len() - wrapped;
+    rows.len() >= 3 && own * 10 >= counted * 7 && table_columns(&rows).is_some()
+}
+
+/// Which rows look like table rows. A cell's wrapped second line may stand
+/// alone on its row; it still belongs to the table.
+fn tabular_rows(rows: &[Vec<Span>]) -> Vec<bool> {
+    let mut tabular: Vec<bool> = rows.iter().map(|r| is_tabular(r)).collect();
+    for i in 1..rows.len() {
+        if !tabular[i] && tabular[i - 1] && wraps(&rows[i - 1], &rows[i]) {
+            tabular[i] = true;
+        }
+    }
+    tabular
 }
 
 fn take_parts(spans: Vec<Span>, parts: Vec<Vec<usize>>) -> Vec<Vec<Span>> {
@@ -682,7 +737,7 @@ fn row_count(spans: &[Span], members: &[usize]) -> usize {
 fn flow(spans: Vec<Span>, key: (usize, usize), out: &mut Vec<Ordered>) {
     let mut rows = rows_of(&spans);
 
-    let tabular: Vec<bool> = rows.iter().map(|r| is_tabular(r)).collect();
+    let tabular = tabular_rows(&rows);
     let mut i = 0;
     while i < rows.len() {
         if rows[i].iter().any(|s| placeholder(s).is_some()) {
@@ -697,10 +752,24 @@ fn flow(spans: Vec<Span>, key: (usize, usize), out: &mut Vec<Ordered>) {
         }
         if tabular[i] {
             let mut j = i + 1;
-            while j < rows.len() && tabular[j] && close(&rows[j - 1], &rows[j]) {
+            loop {
+                while j < rows.len() && tabular[j] && close(&rows[j - 1], &rows[j]) {
+                    j += 1;
+                }
+                // A row with a long cell still belongs to the table when its
+                // pieces start in the table's columns and table rows follow.
+                let resumes = j + 1 < rows.len()
+                    && tabular[j + 1]
+                    && close(&rows[j - 1], &rows[j])
+                    && close(&rows[j], &rows[j + 1])
+                    && table_columns(&rows[i..j]).is_some_and(|c| in_columns(&rows[j], &c));
+                if !resumes {
+                    break;
+                }
                 j += 1;
             }
-            if j - i >= 2 && table_columns(&rows[i..j]).is_some() {
+            let own = rows[i..j].iter().filter(|r| is_tabular(r)).count();
+            if own >= 2 && table_columns(&rows[i..j]).is_some() {
                 out.push(Ordered::Table(rows[i..j].to_vec()));
                 i = j;
                 continue;
@@ -1044,6 +1113,67 @@ fn table_columns(rows: &[Vec<Span>]) -> Option<Vec<(f32, f32)>> {
     (crowded * 5 <= full.len()).then_some(columns)
 }
 
+/// Joins table rows that continue the row above, when rows are spaced
+/// further apart than that: lines set tight under the header, and lines set
+/// tight under filled cells with nothing in the first column. Header and
+/// cell text wrapped onto more lines then stays in one row. `column` gives
+/// the column a piece starts in.
+fn join_wrapped(rows: Vec<Vec<Span>>, column: impl Fn(&Span) -> usize) -> Vec<Vec<Span>> {
+    let top = |r: &[Span]| r.iter().map(|s| s.top).fold(f32::MAX, f32::min);
+    let bottom = |r: &[Span]| r.iter().map(|s| s.bottom).fold(f32::MIN, f32::max);
+    let first_filled = |r: &[Span]| r.iter().any(|s| column(s) == 0);
+    // The usual space before a row that starts in the first column.
+    let mut gaps: Vec<f32> = (1..rows.len())
+        .filter(|&i| first_filled(&rows[i]))
+        .map(|i| top(&rows[i]) - bottom(&rows[i - 1]))
+        .collect();
+    if gaps.is_empty() {
+        return rows;
+    }
+    gaps.sort_by(f32::total_cmp);
+    let usual = gaps[gaps.len() / 2];
+
+    let mut out: Vec<Vec<Span>> = Vec::new();
+    let mut last_bottom = f32::MIN;
+    for row in rows {
+        let height = row.iter().map(|s| s.bottom - s.top).fold(0.0, f32::max);
+        let gap = top(&row) - last_bottom;
+        last_bottom = bottom(&row);
+        // The header may wrap in any column; other rows continue filled
+        // cells only. Wrapped text is words, not figures: a line of figures
+        // under figures is a row of its own.
+        let header = out.len() == 1 && !figures(&out[0]);
+        let continues = out.last().is_some_and(|group: &Vec<Span>| {
+            !figures(&row)
+                && gap <= 0.3 * height
+                && gap + 1.5 <= usual
+                && (header
+                    || !first_filled(&row)
+                        && row
+                            .iter()
+                            .all(|s| group.iter().any(|g| column(g) == column(s))))
+        });
+        match out.last_mut() {
+            Some(group) if continues => group.extend(row),
+            _ => out.push(row),
+        }
+    }
+    out
+}
+
+/// True when at least half the pieces of a row are mostly digits.
+fn figures(row: &[Span]) -> bool {
+    let numeric = row
+        .iter()
+        .filter(|s| {
+            let t = s.text();
+            let digits = t.chars().filter(char::is_ascii_digit).count();
+            digits * 2 > t.chars().filter(|c| c.is_alphanumeric()).count()
+        })
+        .count();
+    numeric * 2 >= row.len()
+}
+
 /// Builds a table from aligned rows.
 fn table(rows: Vec<Vec<Span>>) -> Raw {
     let columns = table_columns(&rows).unwrap_or_else(|| {
@@ -1071,6 +1201,7 @@ fn table(rows: Vec<Vec<Span>>) -> Raw {
         }
     };
     let width = columns.len();
+    let rows = join_wrapped(rows, |s| reach(s).0);
     let mut irregular = false;
     let mut out: Vec<Vec<RawCell>> = Vec::new();
     for row in rows {
@@ -1078,13 +1209,13 @@ fn table(rows: Vec<Vec<Span>>) -> Raw {
         let mut spans: Vec<(usize, u32)> = Vec::new();
         for span in &row {
             let (start, end) = reach(span);
-            if !cells[start].is_empty() {
-                cells[start].push(' ');
+            append(&mut cells[start], span.text().trim());
+            if !spans.iter().any(|(s, _)| *s == start) {
+                spans.push((start, (end - start + 1) as u32));
             }
-            cells[start].push_str(span.text().trim());
-            spans.push((start, (end - start + 1) as u32));
         }
-        if row.len() < width {
+        let starts = spans.len();
+        if starts < width {
             irregular = true;
         }
         let mut built = Vec::new();
@@ -1241,6 +1372,59 @@ mod tests {
                 "TABLE Region|Q1|Q2 ; North|10|12 ; South|7|9"
             ]
         );
+    }
+
+    #[test]
+    fn wrapped_header_and_cells_stay_in_their_rows() {
+        let row = |top: f32, cells: &[(f32, &str)]| -> Vec<Vec<Glyph>> {
+            cells.iter().map(|(x, t)| plain(*x, top, 10.0, t)).collect()
+        };
+        let mut lines = Vec::new();
+        lines.extend(row(100.0, &[(200.0, "Weight"), (300.0, "Price")]));
+        lines.extend(row(110.0, &[(200.0, "(kg)"), (300.0, "(USD)")]));
+        lines.extend(row(124.0, &[(72.0, "Apple"), (200.0, "1.2"), (300.0, "3")]));
+        // A dash marks an empty cell; it is not a bullet for the next one.
+        lines.extend(row(138.0, &[(72.0, "Pear"), (200.0, "-"), (300.0, "4")]));
+        lines.extend(row(
+            152.0,
+            &[(72.0, "Plum"), (200.0, "0.8"), (300.0, "Sold by the box")],
+        ));
+        lines.extend(row(162.0, &[(300.0, "in spring")]));
+        lines.extend(row(176.0, &[(72.0, "Fig"), (200.0, "2"), (300.0, "5")]));
+        assert_eq!(
+            read(lines),
+            vec![
+                "TABLE |Weight (kg)|Price (USD) ; Apple|1.2|3 ; Pear|-|4 ; \
+                 Plum|0.8|Sold by the box in spring ; Fig|2|5"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_row_with_a_long_cell_stays_in_the_table() {
+        let mut lines = Vec::new();
+        for (i, (a, b, c)) in [
+            ("Case", "Onset", "Comment"),
+            ("8", "3 days", "Birthweight 2690 g"),
+            (
+                "29",
+                "3 days",
+                "Antepartum haemorrhage with an irritable baby who was feeding poorly",
+            ),
+            ("34", "4 days", "Breech"),
+            ("37", "5 days", "Induced"),
+        ]
+        .iter()
+        .enumerate()
+        {
+            let top = 100.0 + i as f32 * 14.0;
+            lines.push(plain(72.0, top, 10.0, a));
+            lines.push(plain(150.0, top, 10.0, b));
+            lines.push(plain(250.0, top, 10.0, c));
+        }
+        let blocks = read(lines);
+        assert_eq!(blocks.len(), 1, "{blocks:?}");
+        assert!(blocks[0].contains("29|3 days|Antepartum"), "{blocks:?}");
     }
 
     #[test]

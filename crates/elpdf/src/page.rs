@@ -46,7 +46,8 @@ pub(crate) struct Page {
     pub glyphs: Vec<Glyph>,
     /// Share of the page area covered by pictures, from 0 to 1.
     pub image_cover: f32,
-    /// Characters that are rotated or vertical, which elpdf leaves out.
+    /// Characters running another way than most of the page's text, which
+    /// elpdf leaves out.
     pub rotated: usize,
     /// Straight horizontal and vertical lines drawn on the page.
     pub rules: Vec<Rule>,

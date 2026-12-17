@@ -62,6 +62,16 @@ pub fn pdf(pages: &[Vec<Text>], title: Option<&str>) -> Vec<u8> {
 /// Like `pdf`, with straight lines drawn on each page, each given as
 /// `[x0, y0, x1, y1]` from the bottom left.
 pub fn pdf_with_lines(pages: &[(&[Text], &[[f32; 4]])], title: Option<&str>) -> Vec<u8> {
+    build(pages, title, false)
+}
+
+/// A one-page PDF whose content is laid out on a landscape page (792 by
+/// 612 points) and printed sideways on a portrait page, reading upwards.
+pub fn pdf_sideways(page: &[Text]) -> Vec<u8> {
+    build(&[(page, &[][..])], None, true)
+}
+
+fn build(pages: &[(&[Text], &[[f32; 4]])], title: Option<&str>, sideways: bool) -> Vec<u8> {
     let mut objects: Vec<String> = Vec::new();
     // 1 catalog, 2 pages, 3 regular font, 4 bold font, 5 info, then a page
     // and its content for each page.
@@ -107,6 +117,11 @@ pub fn pdf_with_lines(pages: &[(&[Text], &[[f32; 4]])], title: Option<&str>) -> 
             })
             .collect::<String>()
             + &drawn;
+        let content = if sideways {
+            format!("q 0 1 -1 0 612 0 cm\n{content}Q\n")
+        } else {
+            content
+        };
         objects.push(format!(
             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
              /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents {} 0 R >>",

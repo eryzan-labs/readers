@@ -135,9 +135,57 @@ fn open_error(e: PdfiumError) -> Error {
     }
 }
 
+/// How a page is read: the direction most of its text runs, as PDFium
+/// gives it (degrees clockwise), and the page's size before any rotation
+/// for display. Boxes are turned so that this text reads left to right,
+/// top to bottom.
+#[derive(Debug, Clone, Copy)]
+struct Frame {
+    angle: u16,
+    width: f32,
+    height: f32,
+}
+
+impl Frame {
+    /// A box in PDF space (left, right, bottom, top, y up) as read:
+    /// (x0, x1, top, bottom), y down.
+    fn map(&self, l: f32, r: f32, b: f32, t: f32) -> (f32, f32, f32, f32) {
+        let (w, h) = (self.width, self.height);
+        match self.angle {
+            90 => (h - t, h - b, w - r, w - l),
+            180 => (w - r, w - l, b, t),
+            270 => (b, t, l, r),
+            _ => (l, r, h - t, h - b),
+        }
+    }
+
+    /// The page's height as read.
+    fn read_height(&self) -> f32 {
+        if self.angle % 180 == 90 {
+            self.width
+        } else {
+            self.height
+        }
+    }
+}
+
+/// A character's direction to the nearest quarter turn, when it is within a
+/// degree of one.
+fn quarter(angle: f32) -> Option<u16> {
+    let a = angle.rem_euclid(360.0);
+    let q = (a / 90.0).round();
+    ((a - q * 90.0).abs() <= 1.0).then_some((q as u16 % 4) * 90)
+}
+
 fn read_page(page: &PdfPage, number: u32) -> Result<Page, PdfiumError> {
-    let width = page.width().value;
-    let height = page.height().value;
+    // Character boxes are in the page's own space, before the rotation the
+    // page asks viewers to show it with.
+    let (width, height) = match page.rotation() {
+        Ok(PdfPageRenderRotation::Degrees90 | PdfPageRenderRotation::Degrees270) => {
+            (page.height().value, page.width().value)
+        }
+        _ => (page.width().value, page.height().value),
+    };
     let mut glyphs = Vec::new();
     let mut misplaced = Vec::new();
     // Characters that PDFium found a word break before.
@@ -145,6 +193,24 @@ fn read_page(page: &PdfPage, number: u32) -> Result<Page, PdfiumError> {
     let mut rotated = 0;
 
     let text = page.text()?;
+    // Read the page in the direction most of its text runs, so a table set
+    // sideways is read like any other.
+    let mut turns = [0usize; 4];
+    for ch in text.chars().iter() {
+        if ch.is_generated().unwrap_or(false) || ch.unicode_char().is_none_or(char::is_whitespace) {
+            continue;
+        }
+        if let Some(q) = quarter(ch.angle_degrees().unwrap_or(0.0)) {
+            turns[q as usize / 90] += 1;
+        }
+    }
+    let most = (1..4).fold(0, |m, i| if turns[i] > turns[m] { i } else { m });
+    let frame = Frame {
+        angle: most as u16 * 90,
+        width,
+        height,
+    };
+
     for ch in text.chars().iter() {
         let Some(c) = ch.unicode_char() else { continue };
         // PDFium marks a hyphen at a line end with U+0002.
@@ -163,21 +229,32 @@ fn read_page(page: &PdfPage, number: u32) -> Result<Page, PdfiumError> {
             }
             continue;
         }
-        let angle = ch.angle_degrees().unwrap_or(0.0).rem_euclid(360.0);
-        if angle > 1.0 && angle < 359.0 {
+        if quarter(ch.angle_degrees().unwrap_or(0.0)) != Some(frame.angle) {
             rotated += 1;
             continue;
         }
         let Ok(rect) = ch.loose_bounds() else {
             continue;
         };
-        let size = ch.scaled_font_size().value;
+        let (l, r, b, t) = (
+            rect.left().value,
+            rect.right().value,
+            rect.bottom().value,
+            rect.top().value,
+        );
+        let (x0, x1, top, bottom) = frame.map(l, r, b, t);
+        // Type 3 fonts often report a size near zero and scale their
+        // glyphs by their own matrix; the box height is then the size.
+        let size = match ch.scaled_font_size().value {
+            s if s < 1.0 => (bottom - top).max(s),
+            s => s,
+        };
         // Some ligature parts come with boxes far off the page.
-        let off_page = rect.left().value < -2.0
-            || rect.right().value > width + 2.0
-            || rect.bottom().value < -2.0
-            || rect.top().value > height + 2.0
-            || rect.top().value - rect.bottom().value > 3.0 * size.max(1.0);
+        let off_page = l < -2.0
+            || r > width + 2.0
+            || b < -2.0
+            || t > height + 2.0
+            || bottom - top > 3.0 * size.max(1.0);
         let name = ch.font_name();
         // Picture fonts draw bullets with letters ("l", "u", "n").
         let c = if c.is_ascii_graphic()
@@ -208,10 +285,10 @@ fn read_page(page: &PdfPage, number: u32) -> Result<Page, PdfiumError> {
         glyphs.push(Glyph {
             c,
             index: ch.index(),
-            x0: rect.left().value,
-            x1: rect.right().value,
-            top: height - rect.top().value,
-            bottom: height - rect.bottom().value,
+            x0,
+            x1,
+            top,
+            bottom,
             size,
             style,
         });
@@ -226,12 +303,12 @@ fn read_page(page: &PdfPage, number: u32) -> Result<Page, PdfiumError> {
     let mut rules = Vec::new();
     for object in page.objects().iter() {
         cover += image_area(&object);
-        path_rules(&object, width, height, &mut rules);
+        path_rules(&object, &frame, &mut rules);
     }
     let area = (width * height).max(1.0);
     Ok(Page {
         number,
-        height,
+        height: frame.read_height(),
         glyphs,
         image_cover: (cover / area).min(1.0),
         rotated,
@@ -311,7 +388,8 @@ fn place_between_neighbours(
 /// Horizontal and vertical edges of a drawn path, such as table borders and
 /// cell boxes. Curves, slanted edges and boxes as large as the page are left
 /// out.
-fn path_rules(object: &PdfPageObject, width: f32, height: f32, out: &mut Vec<Rule>) {
+fn path_rules(object: &PdfPageObject, frame: &Frame, out: &mut Vec<Rule>) {
+    let (width, height) = (frame.width, frame.height);
     let Some(path) = object.as_path_object() else {
         return;
     };
@@ -344,11 +422,13 @@ fn path_rules(object: &PdfPageObject, width: f32, height: f32, out: &mut Vec<Rul
         let (a, b) = (clamp(a), clamp(b));
         let (dx, dy) = ((a.0 - b.0).abs(), (a.1 - b.1).abs());
         if (dy < 1.0 && dx > 2.0) || (dx < 1.0 && dy > 2.0) {
+            let (x0, x1, top, bottom) =
+                frame.map(a.0.min(b.0), a.0.max(b.0), a.1.min(b.1), a.1.max(b.1));
             out.push(Rule {
-                x0: a.0.min(b.0),
-                x1: a.0.max(b.0),
-                top: height - a.1.max(b.1),
-                bottom: height - a.1.min(b.1),
+                x0,
+                x1,
+                top,
+                bottom,
             });
         }
     };

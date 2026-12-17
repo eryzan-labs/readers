@@ -140,14 +140,14 @@ commit. Each category scores the share of its checks that pass.
 
 | Category | Tests | elpdf | PyMuPDF 2.2 | pypdf 7.3.1 | pdfplumber 0.11.11 |
 |---|---|---|---|---|---|
-| headers_footers | 760 | 61.8 | 39.3 | 39.6 | 42.2 |
-| multi_column | 884 | 60.3 | 55.4 | 54.6 | 10.0 |
+| headers_footers | 760 | 62.8 | 39.3 | 39.6 | 42.2 |
+| multi_column | 884 | 60.7 | 55.4 | 54.6 | 10.0 |
 | long_tiny_text | 442 | 60.6 | 49.1 | 47.3 | 7.7 |
-| tables | 1022 | 51.7 | 0.1 | 0.1 | 0.1 |
-| **Average** | | **58.6** | **36.0** | **35.4** | **15.0** |
+| tables | 1022 | 53.7 | 0.1 | 0.1 | 0.1 |
+| **Average** | | **59.5** | **36.0** | **35.4** | **15.0** |
 
-elpdf was tuned on the even-numbered PDFs only (`--half even`): 44.4 before, 61.9 after.
-The odd half was held back and checked at the end: 38.8 before, 54.8 after.
+elpdf was tuned on the even-numbered PDFs only (`--half even`): 44.4 before, 62.7 after.
+The odd half was held back and checked at the end: 38.8 before, 55.7 after.
 
 Notes:
 
