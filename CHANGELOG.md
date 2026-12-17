@@ -3,7 +3,11 @@
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## [Unreleased]
+
+## [0.1.0] - 2026-12-17
+
+First release.
 
 - Project set up: workspace, licences, contributing guide, CI.
 - eldoc: document model (headings, paragraphs, lists, tables, code, quotes, images,
@@ -51,3 +55,6 @@ and versions follow [Semantic Versioning](https://semver.org/).
   (PyMuPDF 36.0, pypdf 35.4, pdfplumber 15.0); tables 51.7.
 - Benchmarks (`bench/`): F1 0.965 on the Article Extraction Benchmark and 0.902 on the
   trafilatura evaluation set, at about 1.3 ms per page.
+
+[Unreleased]: https://github.com/eryzan-labs/readers/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/eryzan-labs/readers/releases/tag/v0.1.0
