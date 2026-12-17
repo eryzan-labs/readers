@@ -54,9 +54,11 @@ jobs:
         run: cargo build --release --locked --target ${{ matrix.target }} -p elweb -p eloffice -p elpdf
       - name: Get PDFium
         run: |
+          # tar is given no path: GNU tar on Windows reads "D:" as a remote host.
           mkdir -p "$RUNNER_TEMP/pdfium"
+          cd "$RUNNER_TEMP/pdfium"
           curl -sSfL "https://github.com/bblanchon/pdfium-binaries/releases/download/$PDFIUM/pdfium-${{ matrix.pdfium }}.tgz" \
-            | tar -xz -C "$RUNNER_TEMP/pdfium"
+            | tar -xz
       - name: Package
         run: |
           mkdir -p dist
