@@ -74,13 +74,13 @@ pub fn pdf(pages: &[Vec<Text>], title: Option<&str>) -> Vec<u8> {
 /// Like `pdf`, with straight lines drawn on each page, each given as
 /// `[x0, y0, x1, y1]` from the bottom left.
 pub fn pdf_with_lines(pages: &[(&[Text], &[[f32; 4]])], title: Option<&str>) -> Vec<u8> {
-    build(pages, title, None)
+    build(pages, title, None, &[])
 }
 
 /// A one-page PDF whose content is laid out on a landscape page (792 by
 /// 612 points) and printed sideways on a portrait page, reading upwards.
 pub fn pdf_sideways(page: &[Text]) -> Vec<u8> {
-    build(&[(page, &[][..])], None, Some("0 1 -1 0 612 0"))
+    build(&[(page, &[][..])], None, Some("0 1 -1 0 612 0"), &[])
 }
 
 /// A page whose content is turned by a few degrees about its centre, as on
@@ -94,17 +94,34 @@ pub fn pdf_tilted(page: &[Text], degrees: f32) -> Vec<u8> {
         cx - cx * cos + cy * sin,
         cy - cx * sin - cy * cos
     );
-    build(&[(page, &[][..])], None, Some(&matrix))
+    build(&[(page, &[][..])], None, Some(&matrix), &[])
 }
 
-fn build(pages: &[(&[Text], &[[f32; 4]])], title: Option<&str>, matrix: Option<&str>) -> Vec<u8> {
+/// Like `pdf`, with bookmarks: `(title, depth, page index)`, in order.
+pub fn pdf_with_outline(pages: &[Vec<Text>], outline: &[(&str, u8, usize)]) -> Vec<u8> {
+    let pages: Vec<(&[Text], &[[f32; 4]])> =
+        pages.iter().map(|p| (p.as_slice(), &[][..])).collect();
+    build(&pages, None, None, outline)
+}
+
+fn build(
+    pages: &[(&[Text], &[[f32; 4]])],
+    title: Option<&str>,
+    matrix: Option<&str>,
+    outline: &[(&str, u8, usize)],
+) -> Vec<u8> {
     let mut objects: Vec<String> = Vec::new();
     // 1 catalog, 2 pages, 3 regular font, 4 bold font, 5 info, 6 Courier,
     // then a page and its content for each page.
     let kids: Vec<String> = (0..pages.len())
         .map(|i| format!("{} 0 R", 7 + i * 2))
         .collect();
-    objects.push("<< /Type /Catalog /Pages 2 0 R >>".into());
+    let outline_root = 7 + pages.len() * 2;
+    objects.push(if outline.is_empty() {
+        "<< /Type /Catalog /Pages 2 0 R >>".into()
+    } else {
+        format!("<< /Type /Catalog /Pages 2 0 R /Outlines {outline_root} 0 R >>")
+    });
     objects.push(format!(
         "<< /Type /Pages /Kids [{}] /Count {} >>",
         kids.join(" "),
@@ -167,6 +184,50 @@ fn build(pages: &[(&[Text], &[[f32; 4]])], title: Option<&str>, matrix: Option<&
             content.len(),
             content
         ));
+    }
+
+    if !outline.is_empty() {
+        // Each item's parent is the nearest earlier item one level up.
+        let id = |i: usize| outline_root + 1 + i;
+        let parent: Vec<Option<usize>> = (0..outline.len())
+            .map(|i| (0..i).rev().find(|&j| outline[j].1 + 1 == outline[i].1))
+            .collect();
+        let children = |p: Option<usize>| -> Vec<usize> {
+            (0..outline.len()).filter(|&i| parent[i] == p).collect()
+        };
+        let top = children(None);
+        objects.push(format!(
+            "<< /Type /Outlines /First {} 0 R /Last {} 0 R /Count {} >>",
+            id(top[0]),
+            id(*top.last().unwrap()),
+            outline.len()
+        ));
+        for (i, (title, _, page)) in outline.iter().enumerate() {
+            let siblings = children(parent[i]);
+            let at = siblings.iter().position(|&k| k == i).unwrap();
+            let mut item = format!(
+                "<< /Title ({}) /Parent {} 0 R /Dest [{} 0 R /Fit]",
+                escape(title),
+                parent[i].map_or(outline_root, id),
+                7 + page * 2
+            );
+            if at > 0 {
+                item += &format!(" /Prev {} 0 R", id(siblings[at - 1]));
+            }
+            if let Some(next) = siblings.get(at + 1) {
+                item += &format!(" /Next {} 0 R", id(*next));
+            }
+            let kids = children(Some(i));
+            if !kids.is_empty() {
+                item += &format!(
+                    " /First {} 0 R /Last {} 0 R /Count {}",
+                    id(kids[0]),
+                    id(*kids.last().unwrap()),
+                    kids.len()
+                );
+            }
+            objects.push(item + " >>");
+        }
     }
 
     let mut out = b"%PDF-1.4\n".to_vec();

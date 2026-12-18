@@ -151,6 +151,32 @@ fn footnotes_are_numbered_and_listed_at_the_end() {
 }
 
 #[test]
+fn comments_are_listed_at_the_end_when_asked() {
+    let body = r#"<w:p><w:commentRangeStart w:id="0"/><w:r><w:t>Refunds take five days</w:t></w:r><w:commentRangeEnd w:id="0"/><w:r><w:commentReference w:id="0"/></w:r><w:r><w:t xml:space="preserve"> to arrive.</w:t></w:r></w:p><w:p><w:r><w:t>More text</w:t></w:r><w:r><w:commentReference w:id="7"/></w:r></w:p>"#;
+    let comments = format!(
+        r#"<w:comments {W}><w:comment w:id="0" w:author="Asha Rao" w:date="2026-03-02T10:00:00Z"><w:p><w:r><w:annotationRef/></w:r><w:r><w:t>Is it five or seven?</w:t></w:r></w:p></w:comment><w:comment w:id="7" w:author=""><w:p><w:r><w:t>Check this.</w:t></w:r></w:p></w:comment></w:comments>"#
+    );
+    let bytes = docx(
+        body,
+        &[("rIdCm", "comments", "comments.xml")],
+        &[("word/comments.xml", comments)],
+    );
+    assert_eq!(
+        md(&bytes),
+        "Refunds take five days to arrive.\n\nMore text\n"
+    );
+
+    let mut options = eloffice::Options::default();
+    options.comments = true;
+    let with = eloffice::read_with(&bytes, &options).unwrap().to_markdown();
+    assert_eq!(
+        with,
+        "Refunds take five days[c1] to arrive.\n\nMore text[c2]\n\n\
+         [c1] Asha Rao: Is it five or seven?\n\n[c2] Check this.\n"
+    );
+}
+
+#[test]
 fn images_keep_alt_text_and_part_path() {
     let body = r#"<w:p><w:r><w:drawing><wp:inline xmlns:wp="wp"><wp:docPr id="1" name="Picture 1" descr="Sales chart"/><a:graphic xmlns:a="a"><a:graphicData><pic:pic xmlns:pic="pic"><pic:blipFill><a:blip r:embed="rIdImg"/></pic:blipFill></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"#;
     let bytes = docx(body, &[("rIdImg", "image", "media/image1.png")], &[]);

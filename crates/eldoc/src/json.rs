@@ -42,7 +42,19 @@ impl Document {
         serde_json::to_string_pretty(&envelope).expect("an eldoc Document always serializes")
     }
 
-    /// Reads a document from JSON written by [`Document::to_json`].
+    /// The document as JSON on one line, for JSON Lines files (one document a
+    /// line). [`Document::from_json`] reads it back.
+    pub fn to_json_line(&self) -> String {
+        let envelope = EnvelopeRef {
+            format: FORMAT_NAME,
+            version: FORMAT_VERSION,
+            doc: self,
+        };
+        serde_json::to_string(&envelope).expect("an eldoc Document always serializes")
+    }
+
+    /// Reads a document from JSON written by [`Document::to_json`] or
+    /// [`Document::to_json_line`].
     pub fn from_json(json: &str) -> Result<Self, JsonError> {
         let envelope: Envelope = serde_json::from_str(json).map_err(JsonError::Parse)?;
         if envelope.format != FORMAT_NAME {

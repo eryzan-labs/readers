@@ -47,6 +47,7 @@ Refunds above 50,000 need approval from finance.
 | `to_markdown()` | GitHub-flavoured Markdown, with tables (HTML tables when a merged cell holds text) |
 | `to_text()` | Plain text, no formatting marks |
 | `to_json()` / `from_json()` | Versioned JSON, described in [FORMAT.md](FORMAT.md) |
+| `to_json_line()` | The same JSON on one line, for JSON Lines files |
 | `chunks()` | Search-ready pieces labelled with their heading path, such as `Handbook › Refunds › Limits` |
 
 ## Features

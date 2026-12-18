@@ -251,3 +251,48 @@ fn hidden_text_over_a_scan_is_not_code() {
         "Courier is the usual face of the hidden text that OCR software lays over a scan.\n"
     );
 }
+
+#[test]
+fn bookmarks_set_the_heading_levels() {
+    if !pdfium() {
+        return;
+    }
+    // By size, "Methods" (14 pt) would be a level below "Introduction"
+    // (16 pt) and "Results" (14 pt) would match it; the bookmarks put
+    // Results back at the top level.
+    let pages = [
+        vec![
+            t(72.0, 700.0, 16.0, "Introduction"),
+            t(
+                72.0,
+                670.0,
+                10.0,
+                "The opening text of the report, in a sentence.",
+            ),
+            t(72.0, 640.0, 14.0, "Methods"),
+            t(
+                72.0,
+                610.0,
+                10.0,
+                "How the work was done, in another sentence.",
+            ),
+        ],
+        vec![
+            t(72.0, 700.0, 14.0, "Results"),
+            t(
+                72.0,
+                670.0,
+                10.0,
+                "What was found, in a last sentence here.",
+            ),
+        ],
+    ];
+    let bytes = pdf_with_outline(
+        &pages,
+        &[("Introduction", 0, 0), ("Methods", 1, 0), ("Results", 0, 1)],
+    );
+    let md = elpdf::read(&bytes).unwrap().to_markdown();
+    assert!(md.contains("# Introduction\n"), "{md}");
+    assert!(md.contains("\n## Methods\n"), "{md}");
+    assert!(md.contains("\n# Results\n"), "{md}");
+}

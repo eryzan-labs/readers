@@ -25,14 +25,23 @@
 //! assert!(!doc.to_markdown().contains("About"));
 //! ```
 //!
-//! elweb works on HTML you already have. It does not download pages or run
-//! JavaScript.
+//! With the `fetch` feature (on by default), [`Fetcher`] reads pages and
+//! sitemaps from the web, obeying robots.txt and spacing out requests to the
+//! same site. elweb does not run JavaScript: pages that build their content
+//! with scripts need a browser first.
 
 mod clean;
 mod convert;
+#[cfg(feature = "fetch")]
+mod fetch;
 mod meta;
+#[cfg(feature = "fetch")]
+mod robots;
 mod score;
 mod text;
+
+#[cfg(feature = "fetch")]
+pub use fetch::{DEFAULT_USER_AGENT, FetchError, Fetcher, Page};
 
 use eldoc::{Block, Document};
 use scraper::{Html, Selector};

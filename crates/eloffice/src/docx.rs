@@ -33,7 +33,7 @@ pub(crate) fn read(
     pkg: &mut Package,
     main: &str,
     media_type: &str,
-    _options: &Options,
+    options: &Options,
 ) -> Result<Document, Error> {
     let document = pkg.required(main)?;
     let rels = pkg.rels(main)?;
@@ -61,12 +61,23 @@ pub(crate) fn read(
         }
     }
 
+    let mut comments = HashMap::new();
+    if options.comments
+        && let Some(path) = part("comments")
+        && let Some(root) = pkg.xml(&path)?
+    {
+        let comment_rels = pkg.rels(&path)?;
+        comments.insert("comments", (take_comments(root), comment_rels));
+    }
+
     let mut reader = Reader {
         styles,
         numbering,
         rels,
         notes,
         cited: Vec::new(),
+        comments,
+        commented: Vec::new(),
     };
     let body = document.child("body").ok_or_else(|| Error::Part {
         part: main.to_owned(),
@@ -76,6 +87,7 @@ pub(crate) fn read(
     reader.body(body, &mut items);
     let mut blocks = finish(items);
     blocks.extend(reader.footnotes());
+    blocks.extend(reader.comment_blocks());
 
     let mut meta = pkg.metadata(media_type)?;
     if meta.title.is_none() {
@@ -108,6 +120,10 @@ struct Reader {
     notes: HashMap<&'static str, NotesPart>,
     /// Notes cited in the text, in order of first citation.
     cited: Vec<(&'static str, String)>,
+    /// Comments by id, with the rels of their part, when they are wanted.
+    comments: HashMap<&'static str, NotesPart>,
+    /// Comments marked in the text, in order.
+    commented: Vec<String>,
 }
 
 impl Reader {
@@ -268,6 +284,23 @@ impl Reader {
                     if let Some(id) = child.attr("id") {
                         let n = self.cite(kind, id);
                         runs.text(&format!("[{n}]"), &Style::default());
+                    }
+                }
+                "commentReference" => {
+                    if let Some(id) = child.attr("id")
+                        && self
+                            .comments
+                            .get("comments")
+                            .is_some_and(|(c, _)| c.contains_key(id))
+                    {
+                        let n = match self.commented.iter().position(|c| c == id) {
+                            Some(pos) => pos + 1,
+                            None => {
+                                self.commented.push(id.to_owned());
+                                self.commented.len()
+                            }
+                        };
+                        runs.text(&format!("[c{n}]"), &Style::default());
                     }
                 }
                 "drawing" | "pict" | "object" => self.drawing(child, extra),
@@ -451,6 +484,42 @@ impl Reader {
         out
     }
 
+    /// The marked comments as paragraphs, `[c1] Author: text`.
+    fn comment_blocks(&mut self) -> Vec<Block> {
+        let commented = std::mem::take(&mut self.commented);
+        let Some((mut by_id, rels)) = self.comments.remove("comments") else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for (n, id) in commented.iter().enumerate() {
+            let Some(comment) = by_id.remove(id) else {
+                continue;
+            };
+            let saved = std::mem::replace(&mut self.rels, rels.clone());
+            let mut runs = Runs::default();
+            let mut extra = Vec::new();
+            for (i, p) in comment.children("p").enumerate() {
+                if i > 0 {
+                    runs.line_break();
+                }
+                self.inlines(p, &Style::default(), &mut runs, &mut extra);
+            }
+            self.rels = saved;
+            let label = match comment
+                .attr("author")
+                .map(str::trim)
+                .filter(|a| !a.is_empty())
+            {
+                Some(author) => format!("[c{}] {author}: ", n + 1),
+                None => format!("[c{}] ", n + 1),
+            };
+            let mut content = vec![Inline::text(label)];
+            content.extend(runs.finish());
+            out.push(Block::new(BlockKind::Paragraph { content }));
+        }
+        out
+    }
+
     /// The names of a style and the styles it is based on, lower case.
     fn style_names(&self, id: Option<&str>) -> Vec<String> {
         let mut names = Vec::new();
@@ -623,6 +692,18 @@ fn read_numbering(root: &Element) -> HashMap<String, HashMap<u8, bool>> {
             let levels = abstracts.get(n.child_val("abstractNumId")?)?.clone();
             Some((id, levels))
         })
+        .collect()
+}
+
+/// Comments by id.
+fn take_comments(root: Element) -> HashMap<String, Element> {
+    root.children
+        .into_iter()
+        .filter_map(|n| match n {
+            Node::Element(e) if e.name == "comment" => Some(e),
+            _ => None,
+        })
+        .filter_map(|e| Some((e.attr("id")?.to_owned(), e)))
         .collect()
 }
 

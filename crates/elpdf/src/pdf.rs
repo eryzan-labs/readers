@@ -90,6 +90,60 @@ pub(crate) struct Info {
     pub title: Option<String>,
     pub author: Option<String>,
     pub created: Option<String>,
+    /// The document's bookmarks, in order.
+    pub outline: Vec<Mark>,
+}
+
+/// A bookmark: a title that points at a page.
+#[derive(Debug, Clone)]
+pub(crate) struct Mark {
+    pub title: String,
+    /// 0 for top-level bookmarks.
+    pub depth: u8,
+    /// 1-based page number.
+    pub page: u32,
+}
+
+/// Most bookmarks read, and deepest nesting followed.
+const MAX_MARKS: usize = 5000;
+const MAX_DEPTH: u8 = 12;
+
+/// Reads the bookmark tree, depth first.
+fn outline(doc: &PdfDocument) -> Vec<Mark> {
+    fn walk(first: Option<PdfBookmark>, depth: u8, out: &mut Vec<Mark>) {
+        let mut next = first;
+        while let Some(mark) = next {
+            if out.len() >= MAX_MARKS {
+                return;
+            }
+            let page = mark
+                .destination()
+                .and_then(|d| d.page_index().ok())
+                .or_else(|| match mark.action() {
+                    Some(PdfAction::LocalDestination(a)) => {
+                        a.destination().ok().and_then(|d| d.page_index().ok())
+                    }
+                    _ => None,
+                });
+            if let (Some(title), Some(page)) = (mark.title(), page) {
+                let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
+                if !title.is_empty() && page >= 0 {
+                    out.push(Mark {
+                        title,
+                        depth,
+                        page: page as u32 + 1,
+                    });
+                }
+            }
+            if depth < MAX_DEPTH {
+                walk(mark.first_child(), depth + 1, out);
+            }
+            next = mark.next_sibling();
+        }
+    }
+    let mut out = Vec::new();
+    walk(doc.bookmarks().root(), 0, &mut out);
+    out
 }
 
 /// Reads the pages of a PDF, as selected by the options.
@@ -110,6 +164,7 @@ pub(crate) fn read(bytes: &[u8], options: &Options) -> Result<(Info, Vec<Page>),
         title: tag(PdfDocumentMetadataTagType::Title),
         author: tag(PdfDocumentMetadataTagType::Author),
         created: tag(PdfDocumentMetadataTagType::CreationDate).and_then(|d| pdf_date(&d)),
+        outline: outline(&doc),
     };
 
     let mut out = Vec::new();

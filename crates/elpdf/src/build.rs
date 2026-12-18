@@ -8,7 +8,7 @@ use crate::Options;
 use crate::grid;
 use crate::layout::{self, Raw, RawCell, Span};
 use crate::page::{GlyphStyle, Page};
-use crate::pdf::Info;
+use crate::pdf::{Info, Mark};
 
 /// Share of the page height, at the top and at the bottom, where running
 /// headers and footers are looked for.
@@ -57,9 +57,10 @@ pub(crate) fn document(info: Info, pages: Vec<Page>, options: &Options) -> Docum
         }
     }
 
-    let levels = heading_levels(&pieces);
+    let by_size = heading_levels(&pieces);
+    let marked = outline_levels(&mut pieces, &info.outline);
     let mut blocks: Vec<Block> = Vec::new();
-    for piece in pieces {
+    for (i, piece) in pieces.into_iter().enumerate() {
         let origin = Origin::Page { page: piece.page };
         let block = match piece.kind {
             PieceKind::Heading {
@@ -67,10 +68,11 @@ pub(crate) fn document(info: Info, pages: Vec<Page>, options: &Options) -> Docum
                 content,
                 flags,
             } => {
-                let mut b = Block::new(BlockKind::Heading {
-                    level: levels(size),
-                    content,
-                });
+                let level = match &marked {
+                    Some(m) => m.level(i, size),
+                    None => by_size(size),
+                };
+                let mut b = Block::new(BlockKind::Heading { level, content });
                 b.flags = flags;
                 b
             }
@@ -412,6 +414,161 @@ fn heading_levels(pieces: &[Piece]) -> impl Fn(i32) -> u8 + use<> {
     }
 }
 
+/// Heading levels taken from the document's bookmarks.
+struct OutlineLevels {
+    /// Level of each heading a bookmark points at, by piece index.
+    fixed: HashMap<usize, u8>,
+    /// Level of matched headings, by font size in half points.
+    by_size: Vec<(i32, u8)>,
+}
+
+impl OutlineLevels {
+    fn level(&self, index: usize, size: i32) -> u8 {
+        if let Some(level) = self.fixed.get(&index) {
+            return *level;
+        }
+        let deepest = self.by_size.iter().map(|(_, l)| *l).max().unwrap_or(1);
+        if size <= 0 {
+            return (deepest + 1).min(6);
+        }
+        if let Some((_, level)) = self.by_size.iter().find(|(s, _)| *s == size) {
+            return *level;
+        }
+        // Under the nearest bigger size that has a level, or on top.
+        let bigger = self
+            .by_size
+            .iter()
+            .filter(|(s, _)| *s > size)
+            .min_by_key(|(s, _)| *s);
+        match bigger {
+            Some((_, level)) => (level + 1).min(6),
+            None => 1,
+        }
+    }
+}
+
+/// Finds the text each bookmark points at. A heading found there takes the
+/// bookmark's depth as its level, and a short paragraph becomes a heading.
+/// Returns `None` when no bookmark matches the text.
+fn outline_levels(pieces: &mut [Piece], outline: &[Mark]) -> Option<OutlineLevels> {
+    if outline.is_empty() {
+        return None;
+    }
+    let mut on_page: HashMap<u32, Vec<usize>> = HashMap::new();
+    for (i, piece) in pieces.iter().enumerate() {
+        on_page.entry(piece.page).or_default().push(i);
+    }
+    let mut fixed = HashMap::new();
+    let mut sizes: HashMap<i32, HashMap<u8, usize>> = HashMap::new();
+    for mark in outline {
+        let Some(candidates) = on_page.get(&mark.page) else {
+            continue;
+        };
+        let title = Key::new(&mark.title);
+        let found = candidates.iter().copied().find(|i| {
+            !fixed.contains_key(i)
+                && match &pieces[*i].kind {
+                    PieceKind::Heading { content, .. } => title.matches(&plain_text(content)),
+                    PieceKind::Block(Block {
+                        kind: BlockKind::Paragraph { content },
+                        ..
+                    }) => {
+                        let text = plain_text(content);
+                        text.chars().count() <= 200 && title.matches(&text)
+                    }
+                    _ => false,
+                }
+        });
+        let Some(i) = found else { continue };
+        let level = (mark.depth + 1).min(6);
+        fixed.insert(i, level);
+        let piece = &mut pieces[i];
+        match &mut piece.kind {
+            PieceKind::Heading { size, .. } => {
+                if *size > 0 {
+                    *sizes.entry(*size).or_default().entry(level).or_default() += 1;
+                }
+            }
+            PieceKind::Block(block) => {
+                let BlockKind::Paragraph { content } = &mut block.kind else {
+                    continue;
+                };
+                piece.kind = PieceKind::Heading {
+                    size: 0,
+                    content: std::mem::take(content),
+                    flags: std::mem::take(&mut block.flags),
+                };
+            }
+        }
+    }
+    if fixed.is_empty() {
+        return None;
+    }
+    // A heading bigger than every bookmarked one, such as the document's
+    // title, sits above the outline: bookmark levels move down one.
+    let biggest = sizes.keys().copied().max().unwrap_or(0);
+    let above = pieces.iter().enumerate().any(|(i, p)| {
+        !fixed.contains_key(&i)
+            && matches!(p.kind, PieceKind::Heading { size, .. } if size > biggest)
+    });
+    if above && biggest > 0 {
+        for level in fixed.values_mut() {
+            *level = (*level + 1).min(6);
+        }
+        for levels in sizes.values_mut() {
+            *levels = levels.drain().map(|(l, n)| ((l + 1).min(6), n)).collect();
+        }
+    }
+    let mut by_size: Vec<(i32, u8)> = sizes
+        .into_iter()
+        .map(|(size, levels)| {
+            let level = levels
+                .into_iter()
+                .max_by_key(|(level, count)| (*count, std::cmp::Reverse(*level)))
+                .map_or(1, |(level, _)| level);
+            (size, level)
+        })
+        .collect();
+    by_size.sort_unstable();
+    Some(OutlineLevels { fixed, by_size })
+}
+
+/// Text compared loosely: letters and digits only, in lower case, and also
+/// without a leading section number such as "2.1" or "IV".
+struct Key {
+    full: String,
+    bare: String,
+}
+
+impl Key {
+    fn new(text: &str) -> Self {
+        let words: Vec<String> = text
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| !w.is_empty())
+            .map(str::to_lowercase)
+            .collect();
+        let numbering = |w: &String| {
+            w.chars().all(|c| c.is_ascii_digit())
+                || (w.len() <= 4 && w.chars().all(|c| matches!(c, 'i' | 'v' | 'x')))
+                || (w.len() == 1 && words.len() > 1)
+        };
+        let bare_from = words
+            .iter()
+            .position(|w| !numbering(w) && w != "chapter" && w != "section" && w != "part")
+            .unwrap_or(words.len());
+        Key {
+            full: words.join(" "),
+            bare: words[bare_from..].join(" "),
+        }
+    }
+
+    fn matches(&self, text: &str) -> bool {
+        let other = Key::new(text);
+        !self.full.is_empty()
+            && (self.full == other.full || (!self.bare.is_empty() && self.bare == other.bare))
+    }
+}
+
 /// Removes page numbers and lines repeated at the top or bottom of pages.
 fn remove_running_lines(pages: &[Page], rows: &mut [Vec<Vec<Span>>], body: f32) {
     let key = |row: &[Span]| -> String {
@@ -628,6 +785,82 @@ mod tests {
             "# Annual Report\n\n## Introduction\n\nThis year went well for everyone involved.\n\n\
              ### Background\n\nSome history first.\n\n## Results\n"
         );
+    }
+
+    fn mark(title: &str, depth: u8, page: u32) -> Mark {
+        Mark {
+            title: title.into(),
+            depth,
+            page,
+        }
+    }
+
+    #[test]
+    fn bookmarks_set_heading_levels() {
+        // By size alone, "Methods" and "Results" (same size as the title)
+        // would be level 1 with "Introduction".
+        let pages = vec![
+            page(
+                1,
+                vec![
+                    plain(72.0, 80.0, 16.0, "A Study of Things"),
+                    plain(72.0, 120.0, 16.0, "1 Introduction"),
+                    plain(72.0, 145.0, 10.0, "Text of the introduction, long enough."),
+                    plain(72.0, 170.0, 10.0, "Scope of work"),
+                    plain(72.0, 190.0, 10.0, "What the study covers, in a few words."),
+                ],
+            ),
+            page(
+                2,
+                vec![
+                    plain(72.0, 80.0, 13.0, "2.1 Methods"),
+                    plain(72.0, 105.0, 10.0, "How the study was done, in some detail."),
+                    plain(72.0, 130.0, 13.0, "Limits"),
+                    plain(72.0, 155.0, 10.0, "What the study could not do, honestly."),
+                ],
+            ),
+        ];
+        let info = Info {
+            outline: vec![
+                mark("Introduction", 0, 1),
+                mark("Scope of Work", 1, 1),
+                mark("Methods", 1, 2),
+                mark("Not in the text", 0, 2),
+            ],
+            ..Info::default()
+        };
+        let md = document(info, pages, &Options::default()).to_markdown();
+        assert_eq!(
+            md,
+            "# A Study of Things\n\n# 1 Introduction\n\nText of the introduction, long enough.\n\n\
+             ## Scope of work\n\nWhat the study covers, in a few words.\n\n## 2.1 Methods\n\n\
+             How the study was done, in some detail.\n\n## Limits\n\n\
+             What the study could not do, honestly.\n"
+        );
+    }
+
+    #[test]
+    fn a_title_above_the_bookmarks_stays_on_top() {
+        let pages = vec![page(
+            1,
+            vec![
+                plain(72.0, 80.0, 20.0, "Water Survey"),
+                plain(72.0, 120.0, 14.0, "Introduction"),
+                plain(72.0, 145.0, 10.0, "Text of the introduction, long enough."),
+                plain(72.0, 170.0, 12.0, "Method"),
+                plain(72.0, 190.0, 10.0, "How it was done, in a few words here."),
+            ],
+        )];
+        let info = Info {
+            outline: vec![mark("Introduction", 0, 1), mark("Method", 1, 1)],
+            ..Info::default()
+        };
+        let md = document(info, pages, &Options::default()).to_markdown();
+        assert!(
+            md.starts_with("# Water Survey\n\n## Introduction\n"),
+            "{md}"
+        );
+        assert!(md.contains("\n### Method\n"), "{md}");
     }
 
     #[test]

@@ -20,6 +20,18 @@ println!("{:?}", doc.meta.title);
 println!("{}", doc.to_markdown());
 ```
 
+Read pages from the web (the `fetch` feature, on by default):
+
+```rust
+let mut fetcher = elweb::Fetcher::new();
+let doc = fetcher.read("https://example.com/blog/post")?;
+
+for url in fetcher.sitemap("https://example.com/sitemap.xml")? {
+    let doc = fetcher.read(&url)?;
+    println!("{}", doc.to_markdown());
+}
+```
+
 Try it on a saved page:
 
 ```bash
@@ -36,9 +48,12 @@ cargo install --git https://github.com/eryzan-labs/readers elweb
 
 ```bash
 elweb page.html                                   # Markdown
+elweb https://example.com/blog/post               # a page on the web
 elweb --format text page.html                     # plain text
 elweb --format json --url https://example.com/post page.html   # eldoc JSON with metadata
-curl -s https://example.com/post | elweb --url https://example.com/post --title
+elweb --sitemap https://example.com --list        # the pages a site lists
+elweb --sitemap https://example.com/sitemap.xml --out pages     # one file per page
+elweb --sitemap https://example.com --format json > site.jsonl  # one document a line
 ```
 
 | Option | Meaning |
@@ -46,9 +61,31 @@ curl -s https://example.com/post | elweb --url https://example.com/post --title
 | `-f`, `--format` | `markdown` (default), `text` or `json` |
 | `-u`, `--url` | the page's address, used to make links and images absolute |
 | `-t`, `--title` | start the output with the page's title |
+| `-s`, `--sitemap` | read every page in a sitemap; for a site's home page, its sitemaps are found from robots.txt |
+| `--list` | with `--sitemap`: only print the pages' addresses |
+| `-o`, `--out` | with `--sitemap`: write one file per page into this folder |
+| `-n`, `--max-pages` | with `--sitemap`: read at most this many pages |
+| `--delay` | least seconds between requests to a site (default 1) |
 
-elweb reads a file, or standard input when no file is given. It does not fetch pages
-itself; use `curl` or any other tool for that. Pages are read as UTF-8.
+elweb reads a file, a page at an `http` or `https` address, or standard input when
+neither is given. Saved files are read as UTF-8; pages from the web are decoded from the
+character set the server or the page declares.
+
+## Reading from the web
+
+elweb is a polite reader:
+
+- It obeys each site's robots.txt (RFC 9309). Rules for `elweb` apply when a site names
+  it; otherwise the rules for all crawlers do. A site whose robots.txt cannot be reached
+  because of a server error is not read.
+- It waits between requests to the same site: one second by default, or longer when
+  robots.txt asks with `Crawl-delay` (up to 30 seconds).
+- It names itself in the `User-Agent` header:
+  `elweb/<version> (+https://github.com/eryzan-labs/readers)`.
+- Sitemaps can be XML, gzipped XML or plain text, and sitemap index files are followed.
+
+To use elweb without any network code, turn the feature off:
+`elweb = { version = "0.2", default-features = false }`.
 
 ## Quality and speed
 
@@ -85,9 +122,9 @@ See [bench/](../../bench) for how to reproduce this and for notes on the method.
 
 ## Scope
 
-elweb works on HTML you already have. It does not download pages, log in or run
-JavaScript. Pages that build their content with JavaScript need to be rendered by a
-browser first; pass the rendered HTML to elweb.
+elweb does not log in to sites, crawl beyond sitemaps or run JavaScript. Pages that
+build their content with JavaScript need to be rendered by a browser first; pass the
+rendered HTML to elweb.
 
 ## License
 

@@ -17,6 +17,7 @@ Options:
       --max-rows <N>     Excel: rows per table before splitting (default 500)
       --no-notes         PowerPoint: leave out speaker notes
       --hidden           include hidden sheets and slides
+      --comments         Word: include comments, listed at the end
   -h, --help             print this help
   -V, --version          print the version
 
@@ -107,6 +108,7 @@ fn parse(
             "--formulas" => options.formulas = true,
             "--no-notes" => options.notes = false,
             "--hidden" => options.hidden = true,
+            "--comments" => options.comments = true,
             "--max-rows" => {
                 let v = value("--max-rows")?;
                 options.max_rows = v

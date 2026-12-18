@@ -63,6 +63,9 @@ pub struct Options {
     pub notes: bool,
     /// Excel and PowerPoint: include hidden sheets and slides. Default `false`.
     pub hidden: bool,
+    /// Word: include comments, marked `[c1]` in the text and listed at the
+    /// end with their authors. Default `false`.
+    pub comments: bool,
 }
 
 impl Default for Options {
@@ -72,6 +75,7 @@ impl Default for Options {
             max_rows: 500,
             notes: true,
             hidden: false,
+            comments: false,
         }
     }
 }

@@ -96,3 +96,103 @@ fn missing_file_exits_with_code_1() {
     let out = elweb(&["no-such-file.html"], None);
     assert_eq!(out.status.code(), Some(1));
 }
+
+#[cfg(feature = "fetch")]
+mod common;
+
+#[cfg(feature = "fetch")]
+mod web {
+    use super::{common, elweb, stdout};
+
+    #[test]
+    fn reads_a_page_from_its_address() {
+        let (site, _) = common::serve();
+        let out = elweb(&[&format!("{site}/post")], None);
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(stdout(&out).starts_with("# A post\n"));
+    }
+
+    #[test]
+    fn a_disallowed_page_is_an_error() {
+        let (site, _) = common::serve();
+        let out = elweb(&[&format!("{site}/secret")], None);
+        assert_eq!(out.status.code(), Some(1));
+        assert!(String::from_utf8_lossy(&out.stderr).contains("robots.txt"));
+    }
+
+    #[test]
+    fn lists_the_pages_of_a_site() {
+        let (site, _) = common::serve();
+        let out = elweb(&["--sitemap", &site, "--list", "--delay", "0"], None);
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(stdout(&out), format!("{site}/post\n{site}/latin\n"));
+    }
+
+    #[test]
+    fn prints_a_sitemap_as_json_lines() {
+        let (site, _) = common::serve();
+        let sitemap = format!("{site}/pages.xml.gz");
+        let out = elweb(&["-s", &sitemap, "-f", "json", "--delay", "0"], None);
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let text = stdout(&out);
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines.len(), 2);
+        for line in lines {
+            let doc = eldoc::Document::from_json(line).expect("one document a line");
+            assert!(doc.meta.source.is_some());
+        }
+    }
+
+    #[test]
+    fn writes_one_file_a_page() {
+        let (site, _) = common::serve();
+        let dir = std::env::temp_dir().join(format!("elweb-out-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let out = elweb(
+            &[
+                "--sitemap",
+                &site,
+                "--out",
+                dir.to_str().unwrap(),
+                "--max-pages",
+                "1",
+                "--delay",
+                "0",
+            ],
+            None,
+        );
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let files: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .collect();
+        assert_eq!(files.len(), 1);
+        let name = files[0].file_name().unwrap().to_string_lossy().into_owned();
+        assert!(
+            name.starts_with("127.0.0.1-") && name.ends_with("-post.md"),
+            "{name}"
+        );
+        assert!(
+            std::fs::read_to_string(&files[0])
+                .unwrap()
+                .starts_with("# A post")
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}

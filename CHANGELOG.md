@@ -5,6 +5,16 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- elweb: reads pages from the web (`Fetcher`, and `elweb <URL>`), obeying robots.txt and
+  waiting between requests to a site; reads sitemaps, sitemap indexes and a site's
+  sitemaps from robots.txt (`elweb --sitemap`, with `--list`, `--out` and `--max-pages`).
+  Pages are decoded from their declared character set. Network code is behind the
+  `fetch` feature, on by default.
+- elpdf: bookmarks set heading levels when a PDF has them, and turn the short lines they
+  point at into headings.
+- eloffice: Word comments can be included (`Options::comments`, `--comments`), marked
+  `[c1]` in the text and listed at the end with their authors.
+- eldoc: `Document::to_json_line` writes a document as JSON on one line.
 - Releases include ready-to-run commands for Linux, macOS and Windows on x86-64 and ARM,
   with PDFium bundled for elpdf and SHA-256 checksums.
 

@@ -71,7 +71,10 @@ the foot of one column to the top of the next, or onto the next page, stays one
 paragraph. Words hyphenated at line ends are mended.
 
 **Structure.** Headings come from font size: the largest size is level 1, and short bold
-lines at body size are the lowest level. Lines starting with bullets, numbers, letters or
+lines at body size are the lowest level. When the PDF has bookmarks, they set the levels
+instead: a heading a bookmark points at takes the bookmark's depth, a short line a
+bookmark points at becomes a heading, and other headings are placed by their size among
+the bookmarked ones. Lines starting with bullets, numbers, letters or
 roman numerals become lists, nested by indent; a numbered line in heading-sized type
 stays a heading. Tables drawn with lines are read from their grid: text that wraps
 inside a cell stays in that cell, and a cell with no line between it and the next row or

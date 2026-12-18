@@ -43,6 +43,7 @@ eloffice --formulas --max-rows 100 budget.xlsx
 | `--max-rows <N>` | Excel: rows per table before a sheet is split (default 500) |
 | `--no-notes` | PowerPoint: leave out speaker notes |
 | `--hidden` | include hidden sheets and slides |
+| `--comments` | Word: include comments |
 
 ## What is read
 
@@ -50,7 +51,9 @@ eloffice --formulas --max-rows 100 budget.xlsx
 outline level, in any language). Bulleted and numbered lists keep their nesting. Tables
 keep merged cells; a one-column table used for page layout becomes plain text. Bold,
 italic, code fonts and links are kept. Footnotes and endnotes are numbered `[1]` in the
-text and listed at the end. Text boxes are included. Deleted tracked changes, hidden text,
+text and listed at the end. Comments are left out unless asked for
+(`Options::comments` or `--comments`); then they are marked `[c1]` in the text and listed
+at the end with their authors. Text boxes are included. Deleted tracked changes, hidden text,
 field codes, headers and footers are left out.
 
 **Excel.** Each visible sheet becomes a heading with the sheet's name and a table of its
