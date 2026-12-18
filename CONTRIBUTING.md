@@ -13,5 +13,19 @@ Thanks for helping.
 4. Add a test for any bug you fix or feature you add.
 5. Add a line under "Unreleased" in [CHANGELOG.md](CHANGELOG.md).
 
+## Releasing
+
+For maintainers:
+
+1. Set the version in `Cargo.toml` (and the `eldoc` dependency of each crate), move the
+   "Unreleased" entries in `CHANGELOG.md` under the new version, and commit.
+2. Tag the commit (`git tag -a v0.3.0 -m "v0.3.0"`), push it, and publish a GitHub
+   release for the tag. The release workflow attaches the Linux and Windows downloads.
+3. When that workflow has finished, build and attach the macOS downloads on a Mac:
+   ```bash
+   .github/scripts/release-mac.sh v0.3.0 --upload
+   ```
+   Without `--upload` the script only builds and checks them.
+
 By contributing, you agree that your work is dual licensed under MIT or Apache-2.0,
 as described in the README.

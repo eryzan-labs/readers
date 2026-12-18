@@ -56,7 +56,14 @@ if [[ "$target" == *windows* ]]; then
   7z a -tzip -bso0 "$archive" "$name" >&2
 else
   archive="$name.tar.gz"
-  tar -czf "$archive" "$name"
+  # Record a neutral owner instead of the account that built the archive, and
+  # leave out macOS file metadata.
+  if tar --version 2>/dev/null | grep -q GNU; then
+    tar --owner=0 --group=0 --numeric-owner -czf "$archive" "$name"
+  else
+    COPYFILE_DISABLE=1 tar --uid 0 --gid 0 --uname root --gname root \
+      --no-xattrs --no-mac-metadata -czf "$archive" "$name"
+  fi
 fi
 rm -rf "$name"
 echo "$out/$archive"

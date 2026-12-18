@@ -1,7 +1,9 @@
 name: Release
 
-# Builds the commands for each platform and attaches them to a GitHub release.
-# Runs when a release is published, or by hand for an existing release.
+# Builds the commands for Linux and Windows and attaches them to a GitHub
+# release. Runs when a release is published, or by hand for an existing release.
+# GitHub's macOS runners are not available to this repository, so the macOS
+# downloads are built on a Mac with .github/scripts/release-mac.sh.
 
 on:
   release:
@@ -27,8 +29,6 @@ jobs:
         include:
           - { target: x86_64-unknown-linux-gnu,  os: ubuntu-22.04,     pdfium: linux-x64,   test: true }
           - { target: aarch64-unknown-linux-gnu, os: ubuntu-22.04-arm, pdfium: linux-arm64, test: true }
-          - { target: aarch64-apple-darwin,      os: macos-15,         pdfium: mac-arm64,   test: true }
-          - { target: x86_64-apple-darwin,       os: macos-15,         pdfium: mac-x64,     test: false }
           - { target: x86_64-pc-windows-msvc,    os: windows-latest,   pdfium: win-x64,     test: true }
           - { target: aarch64-pc-windows-msvc,   os: windows-11-arm,   pdfium: win-arm64,   test: true }
     runs-on: ${{ matrix.os }}
