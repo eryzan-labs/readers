@@ -9,6 +9,8 @@ read with confidence.
 
 ## Example
 
+Add it to your project with `cargo add eldoc`.
+
 ```rust
 use eldoc::{Block, BlockKind, Document, Table};
 
@@ -46,7 +48,7 @@ Refunds above 50,000 need approval from finance.
 |---|---|
 | `to_markdown()` | GitHub-flavoured Markdown, with tables (HTML tables when a merged cell holds text) |
 | `to_text()` | Plain text, no formatting marks |
-| `to_json()` / `from_json()` | Versioned JSON, described in [FORMAT.md](FORMAT.md) |
+| `to_json()` / `from_json()` | Versioned JSON, described in [FORMAT.md](https://github.com/eryzan-labs/readers/blob/main/crates/eldoc/FORMAT.md) |
 | `to_json_line()` | The same JSON on one line, for JSON Lines files |
 | `chunks()` | Search-ready pieces labelled with their heading path, such as `Handbook › Refunds › Limits` |
 
@@ -61,4 +63,4 @@ To use eldoc without any dependencies: `eldoc = { version = "0.2", default-featu
 
 ## License
 
-Licensed under either of [Apache License 2.0](../../LICENSE-APACHE) or [MIT](../../LICENSE-MIT), at your option.
+Licensed under either of [Apache License 2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT), at your option.

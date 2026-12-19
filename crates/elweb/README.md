@@ -7,10 +7,12 @@ headers and footers, sidebars, cookie banners, share buttons, comments, related 
 ads and hidden elements. It keeps headings, paragraphs, lists, tables, code blocks, quotes,
 images and links, and reads the page's title, author, date and language.
 
-The result is an [`eldoc`](../eldoc) document, ready to turn into Markdown, plain text,
+The result is an [`eldoc`](https://crates.io/crates/eldoc) document, ready to turn into Markdown, plain text,
 JSON or search-ready chunks.
 
 ## Example
+
+Add it to your project with `cargo add elweb`.
 
 ```rust
 let html = std::fs::read_to_string("page.html")?;
@@ -40,10 +42,10 @@ cargo run -p elweb --example show -- page.html https://example.com/blog/post
 
 ## Command line
 
-Download the command for your system from the [releases page](https://github.com/eryzan-labs/readers/releases/latest), or build it:
+Download the command for your system from the [releases page](https://github.com/eryzan-labs/readers/releases/latest), or install it with Cargo:
 
 ```bash
-cargo install --git https://github.com/eryzan-labs/readers elweb
+cargo install elweb
 ```
 
 ```bash
@@ -99,7 +101,7 @@ Measured on the same machine against trafilatura 2.4.0 (F1, higher is better):
 elweb is on par with trafilatura for news articles and somewhat behind it on other page
 types, such as product pages and photo galleries, at about 5 times the speed.
 
-See [bench/](../../bench) for how to reproduce this and for notes on the method.
+See [bench/](https://github.com/eryzan-labs/readers/tree/main/bench) for how to reproduce this and for notes on the method.
 
 ## How it works
 
@@ -128,4 +130,4 @@ rendered HTML to elweb.
 
 ## License
 
-Licensed under either of [Apache License 2.0](../../LICENSE-APACHE) or [MIT](../../LICENSE-MIT), at your option.
+Licensed under either of [Apache License 2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT), at your option.

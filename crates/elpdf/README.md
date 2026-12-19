@@ -4,7 +4,7 @@ Read PDF files into clean, structured text. Part of
 [Eryzan Labs readers](https://github.com/eryzan-labs/readers).
 
 A PDF stores characters at positions on a page, not paragraphs or tables. elpdf rebuilds
-the structure from the layout and returns an [`eldoc`](../eldoc) document: headings,
+the structure from the layout and returns an [`eldoc`](https://crates.io/crates/eldoc) document: headings,
 paragraphs, nested lists and tables, in reading order, with the page number on every
 block and the file's title, author and date. Where it cannot be sure, it says so with a
 flag instead of guessing: scanned pages, layouts with many columns, and tables whose rows
@@ -26,6 +26,8 @@ to the command. To use your own, download the library for your system from
 
 ## Example
 
+Add it to your project with `cargo add elpdf`.
+
 ```rust
 let doc = elpdf::read_file("report.pdf")?;
 println!("{}", doc.to_markdown());
@@ -39,10 +41,10 @@ let first_pages = elpdf::read_file_with("locked.pdf", &options)?;
 
 ## Command line
 
-Download the command for your system from the [releases page](https://github.com/eryzan-labs/readers/releases/latest), or build it:
+Download the command for your system from the [releases page](https://github.com/eryzan-labs/readers/releases/latest), or install it with Cargo:
 
 ```bash
-cargo install --git https://github.com/eryzan-labs/readers elpdf
+cargo install elpdf
 ```
 
 ```bash
@@ -132,7 +134,7 @@ the Python libraries on the checks that apply to plain text, and on reading the 
 | Headings, lists and tables | yes | no | no | no |
 | 56 pages | 108 ms | 569 ms | 1,571 ms | 117 ms |
 
-elpdf times include starting the command and loading PDFium. See [bench/](../../bench) to
+elpdf times include starting the command and loading PDFium. See [bench/](https://github.com/eryzan-labs/readers/tree/main/bench) to
 reproduce them.
 
 ## Scope
@@ -146,5 +148,5 @@ vertical scripts are not ordered yet.
 
 ## License
 
-Licensed under either of [Apache License 2.0](../../LICENSE-APACHE) or [MIT](../../LICENSE-MIT), at your option.
+Licensed under either of [Apache License 2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT), at your option.
 PDFium is distributed under its own BSD-style licence.

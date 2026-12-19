@@ -5,6 +5,10 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-19
+
+Reading from the web, PDF bookmarks and Word comments. First release on crates.io.
+
 - elweb: reads pages from the web (`Fetcher`, and `elweb <URL>`), obeying robots.txt and
   waiting between requests to a site; reads sitemaps, sitemap indexes and a site's
   sitemaps from robots.txt (`elweb --sitemap`, with `--list`, `--out` and `--max-pages`).
@@ -15,6 +19,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - eloffice: Word comments can be included (`Options::comments`, `--comments`), marked
   `[c1]` in the text and listed at the end with their authors.
 - eldoc: `Document::to_json_line` writes a document as JSON on one line.
+- The crates are published on crates.io, each with its licence files; install the
+  commands with `cargo install elweb eloffice elpdf`.
 - Releases include ready-to-run commands for Linux, macOS and Windows on x86-64 and ARM,
   with PDFium bundled for elpdf and SHA-256 checksums.
 
@@ -94,6 +100,7 @@ First release.
 - Benchmarks (`bench/`): F1 0.965 on the Article Extraction Benchmark and 0.902 on the
   trafilatura evaluation set, at about 1.3 ms per page.
 
-[Unreleased]: https://github.com/eryzan-labs/readers/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/eryzan-labs/readers/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/eryzan-labs/readers/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/eryzan-labs/readers/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/eryzan-labs/readers/releases/tag/v0.1.0

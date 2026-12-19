@@ -233,7 +233,7 @@ checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
 
 [[package]]
 name = "eldoc"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -241,7 +241,7 @@ dependencies = [
 
 [[package]]
 name = "eloffice"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "eldoc",
  "quick-xml",
@@ -250,7 +250,7 @@ dependencies = [
 
 [[package]]
 name = "elpdf"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "eldoc",
  "pdfium-render",
@@ -258,7 +258,7 @@ dependencies = [
 
 [[package]]
 name = "elweb"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "ego-tree",
  "eldoc",

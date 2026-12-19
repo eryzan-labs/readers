@@ -3,13 +3,15 @@
 Read Word, Excel and PowerPoint files into clean, structured text. Part of
 [Eryzan Labs readers](https://github.com/eryzan-labs/readers).
 
-eloffice reads `.docx`, `.xlsx` and `.pptx` files and returns an [`eldoc`](../eldoc)
+eloffice reads `.docx`, `.xlsx` and `.pptx` files and returns an [`eldoc`](https://crates.io/crates/eldoc)
 document: headings, paragraphs, nested lists, tables with merged cells, links, images,
 footnotes and speaker notes, plus the file's title, author, date and language. Every block
 from a slide or sheet records where it came from, so search results can point back to
 "slide 4" or "Budget!A1:D20".
 
 ## Example
+
+Add it to your project with `cargo add eloffice`.
 
 ```rust
 let doc = eloffice::read_file("report.docx")?;
@@ -23,10 +25,10 @@ let sheet = eloffice::read_file_with("budget.xlsx", &options)?;
 
 ## Command line
 
-Download the command for your system from the [releases page](https://github.com/eryzan-labs/readers/releases/latest), or build it:
+Download the command for your system from the [releases page](https://github.com/eryzan-labs/readers/releases/latest), or install it with Cargo:
 
 ```bash
-cargo install --git https://github.com/eryzan-labs/readers eloffice
+cargo install eloffice
 ```
 
 ```bash
@@ -79,7 +81,7 @@ found in the right form. Reading the text of larger files, on the same machine:
 | Excel, 50,000 rows | 257 ms | 662 ms (openpyxl, read-only) |
 | PowerPoint, 300 slides | 16 ms | 61 ms (python-pptx) |
 
-eloffice times include starting the command. See [bench/](../../bench) to reproduce them.
+eloffice times include starting the command. See [bench/](https://github.com/eryzan-labs/readers/tree/main/bench) to reproduce them.
 
 ## Scope
 
@@ -91,4 +93,4 @@ last saved.
 
 ## License
 
-Licensed under either of [Apache License 2.0](../../LICENSE-APACHE) or [MIT](../../LICENSE-MIT), at your option.
+Licensed under either of [Apache License 2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT), at your option.

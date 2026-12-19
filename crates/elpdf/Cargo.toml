@@ -12,5 +12,5 @@ repository.workspace = true
 authors.workspace = true
 
 [dependencies]
-eldoc = { version = "0.2.0", path = "../eldoc" }
+eldoc = { version = "0.3.0", path = "../eldoc" }
 pdfium-render = { version = "0.9.7", default-features = false, features = ["pdfium_latest", "thread_safe"] }

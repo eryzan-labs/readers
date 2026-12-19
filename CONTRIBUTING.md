@@ -26,6 +26,13 @@ For maintainers:
    .github/scripts/release-mac.sh v0.3.0 --upload
    ```
    Without `--upload` the script only builds and checks them.
+4. Publish the crates to crates.io, `eldoc` first because the others depend on it:
+   ```bash
+   cargo publish -p eldoc
+   cargo publish -p elweb
+   cargo publish -p eloffice
+   cargo publish -p elpdf
+   ```
 
 By contributing, you agree that your work is dual licensed under MIT or Apache-2.0,
 as described in the README.
